@@ -28,10 +28,14 @@ final case class BlockMetadata private (
     availableGroups: UniqueList[Group],
     kibanaPolicy: Option[KibanaPolicy],
     userOrigin: Option[UserOrigin],
-    jwtToken: Option[Jwt.Payload]
+    jwtToken: Option[Jwt.Payload],
+    apiKey: Option[ApiKeyId]
 ) {
 
   def withLoggedUser(user: LoggedUser): BlockMetadata = this.copy(loggedUser = Some(user))
+
+  // The API key that authenticated the logged user
+  def withApiKey(id: ApiKeyId): BlockMetadata = this.copy(apiKey = Some(id))
 
   def withCurrentGroup(group: Group): BlockMetadata = withCurrentGroupId(group.id)
 
@@ -111,7 +115,8 @@ object BlockMetadata {
     availableGroups = UniqueList.empty,
     kibanaPolicy = None,
     userOrigin = None,
-    jwtToken = None
+    jwtToken = None,
+    apiKey = None
   )
 
 }

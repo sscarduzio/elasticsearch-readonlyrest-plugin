@@ -295,9 +295,13 @@ abstract class BaseGroupsRule[+GL <: GroupsLogic](override val name: Rule.Name, 
           sourceBlockContext.blockMetadata.jwtToken.map(metadata.withJwtToken).getOrElse(metadata)
         }
 
+        def optionalApiKey: BlockMetadata => BlockMetadata = { metadata =>
+          sourceBlockContext.blockMetadata.apiKey.map(metadata.withApiKey).getOrElse(metadata)
+        }
+
         destinationBlockContext
           .withBlockMetadata { metadata =>
-            (requiredData :: optionalUserOrigin :: optionalJwtToken :: Nil)
+            (requiredData :: optionalUserOrigin :: optionalJwtToken :: optionalApiKey :: Nil)
               .foldLeft(metadata) { case (acc, func) => func(acc) }
           }
       }).left.map(UserDefFailure(_))

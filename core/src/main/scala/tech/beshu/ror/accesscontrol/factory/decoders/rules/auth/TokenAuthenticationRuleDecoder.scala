@@ -29,6 +29,7 @@ import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Se
   ServiceToken,
   StaticToken
 }
+import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Settings.{TokenType, TokenUser}
 import tech.beshu.ror.accesscontrol.domain.AuthorizationTokenDef.AllowedPrefix
 import tech.beshu.ror.accesscontrol.domain.AuthorizationTokenDef.AllowedPrefix.StrictlyDefined
 import tech.beshu.ror.accesscontrol.domain.AuthorizationTokenPrefix.{api, bearer}
@@ -77,16 +78,28 @@ private object TokenAuthenticationRuleDecoder {
   ): Decoder[TokenAuthenticationRule.Settings] =
     Decoder.instance { c =>
       for {
-        username <- c.downField("username").as[User.Id]
+        username <- c.downField("username").as[Option[User.Id]]
         tokenTypeStr <- c.downField("type").as[Option[NonEmptyString]]
         tokenValueStr <- c.downField("token").as[Option[NonEmptyString]]
         maybeCustomHeaderName <- c.downField("header").as[Option[Header.Name]]
         tokenType <- tokenTypeFrom(tokenTypeStr, tokenValueStr, maybeCustomHeaderName)
+        user <- tokenUserFrom(username, tokenType)
       } yield TokenAuthenticationRule.Settings(
-        user = username,
+        user = user,
         tokenType = tokenType
       )
     }
+
+  private def tokenUserFrom(username: Option[User.Id], tokenType: TokenType): Decoder.Result[TokenUser] = {
+    (username, tokenType) match {
+      case (Some(user), _)                          => Right(TokenUser.Fixed(user))
+      case (None, _: ApiKey)                        => Right(TokenUser.ApiKeyOwner)
+      case (None, _: StaticToken | _: ServiceToken) =>
+        errorFrom(
+          "The 'username' field is required for this token type. Only the 'api-key' token type can omit it. See: https://docs.readonlyrest.com/elasticsearch#token_authentication"
+        )
+    }
+  }
 
   private def tokenTypeFrom(
       tokenTypeStr: Option[NonEmptyString],

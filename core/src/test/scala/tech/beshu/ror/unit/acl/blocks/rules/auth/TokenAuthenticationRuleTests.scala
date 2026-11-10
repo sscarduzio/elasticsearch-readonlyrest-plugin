@@ -29,6 +29,7 @@ import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Se
   ServiceToken,
   StaticToken
 }
+import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Settings.TokenUser
 import tech.beshu.ror.accesscontrol.blocks.rules.auth.base.impersonation.{Impersonation, ImpersonationSettings}
 import tech.beshu.ror.accesscontrol.blocks.{Block, BlockContext}
 import tech.beshu.ror.accesscontrol.domain.*
@@ -36,6 +37,7 @@ import tech.beshu.ror.accesscontrol.domain.AuthorizationTokenDef.AllowedPrefix.S
 import tech.beshu.ror.accesscontrol.domain.AuthorizationTokenPrefix.{api, bearer}
 import tech.beshu.ror.accesscontrol.domain.LoggedUser.{DirectlyLoggedUser, ImpersonatedUser}
 import tech.beshu.ror.es.EsServices
+import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult
 import tech.beshu.ror.mocks.MockEsServices.{MockApiKeyService, MockServiceAccountTokenService}
 import tech.beshu.ror.mocks.{MockEsServices, MockRequestContext}
 import tech.beshu.ror.syntax.*
@@ -50,7 +52,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "static token is configured and default header name is used" in {
         assertMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("userA"),
+            user = TokenUser.Fixed(User.Id("userA")),
             tokenType = StaticToken(strictlyDefinedBearerTokenDef, authorizationTokenFrom("Bearer abc123XYZ"))
           ),
           headers = Set(headerFrom("Authorization" -> "Bearer abc123XYZ"))
@@ -63,7 +65,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "static token and header name are configured and the same token can be find in auth header" in {
         assertMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("userA"),
+            user = TokenUser.Fixed(User.Id("userA")),
             tokenType = StaticToken(
               AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
               authorizationTokenFrom("Bearer abc123XYZ")
@@ -79,7 +81,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "static token and header name are configured and the same token can be find in auth header (header name case ignoring)" in {
         assertMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("userA"),
+            user = TokenUser.Fixed(User.Id("userA")),
             tokenType = StaticToken(
               AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
               authorizationTokenFrom("Bearer abc123XYZ")
@@ -95,7 +97,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "service-token type is configured and valid token is in the default header" in {
         assertMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("svc-user"),
+            user = TokenUser.Fixed(User.Id("svc-user")),
             tokenType = ServiceToken(strictlyDefinedBearerTokenDef)
           ),
           headers = Set(headerFrom("Authorization" -> "Bearer svc-token")),
@@ -107,7 +109,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "service-token type is configured and valid token is in a custom header" in {
         assertMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("svc-user"),
+            user = TokenUser.Fixed(User.Id("svc-user")),
             tokenType = ServiceToken(
               AuthorizationTokenDef(headerNameFrom("X-Service-Token"), StrictlyDefined(bearer))
             )
@@ -121,27 +123,64 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "api-key type is configured and valid token is in the default header" in {
         assertMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("api-user"),
+            user = TokenUser.Fixed(User.Id("api-user")),
             tokenType = ApiKey(apiKeyDef)
           ),
           headers = Set(headerFrom("Authorization" -> "APIKey api-key-value")),
-          esServices = MockEsServices.`with`(new MockApiKeyService(true))
+          esServices = MockEsServices.`with`(new MockApiKeyService(validApiKey(owner = None)))
         )(
-          blockContextAssertion = defaultOutputBlockContextAssertion(User.Id("api-user"))
+          blockContextAssertion = apiKeyOutputBlockContextAssertion(User.Id("api-user"))
         )
       }
       "api-key type is configured and valid token is in a custom header" in {
         assertMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("api-user"),
+            user = TokenUser.Fixed(User.Id("api-user")),
             tokenType = ApiKey(
               AuthorizationTokenDef(headerNameFrom("X-Api-Key"), StrictlyDefined(api))
             )
           ),
           headers = Set(headerFrom("X-Api-Key" -> "ApiKey api-key-value")),
-          esServices = MockEsServices.`with`(new MockApiKeyService(true))
+          esServices = MockEsServices.`with`(new MockApiKeyService(validApiKey(owner = None)))
         )(
-          blockContextAssertion = defaultOutputBlockContextAssertion(User.Id("api-user"))
+          blockContextAssertion = apiKeyOutputBlockContextAssertion(User.Id("api-user"))
+        )
+      }
+      "api-key type is configured without a username and the API key has an owner" in {
+        assertMatchRule(
+          settings = TokenAuthenticationRule.Settings(
+            user = TokenUser.ApiKeyOwner,
+            tokenType = ApiKey(apiKeyDef)
+          ),
+          headers = Set(headerFrom("Authorization" -> "ApiKey api-key-value")),
+          esServices = MockEsServices.`with`(new MockApiKeyService(validApiKey(owner = Some(User.Id("owner")))))
+        )(
+          blockContextAssertion = apiKeyOutputBlockContextAssertion(User.Id("owner"))
+        )
+      }
+      "api-key type is configured with a username and the API key has another owner" in {
+        assertMatchRule(
+          settings = TokenAuthenticationRule.Settings(
+            user = TokenUser.Fixed(User.Id("api-user")),
+            tokenType = ApiKey(apiKeyDef)
+          ),
+          headers = Set(headerFrom("Authorization" -> "ApiKey api-key-value")),
+          esServices = MockEsServices.`with`(new MockApiKeyService(validApiKey(owner = Some(User.Id("owner")))))
+        )(
+          blockContextAssertion = apiKeyOutputBlockContextAssertion(User.Id("api-user"))
+        )
+      }
+      "the impersonated user differs only in case from the username and user IDs are case insensitive" in {
+        assertMatchRule(
+          settings = TokenAuthenticationRule.Settings(
+            user = TokenUser.Fixed(User.Id("userA")),
+            tokenType = StaticToken(strictlyDefinedBearerTokenDef, authorizationTokenFrom("Bearer abc123XYZ"))
+          ),
+          headers = Set(basicAuthHeader("admin:pass"), impersonationHeader("USERA")),
+          impersonation = impersonationOf("USERA"),
+          userIdCaseSensitivity = CaseSensitivity.Disabled
+        )(
+          blockContextAssertion = impersonatedUserOutputBlockContextAssertion(User.Id("USERA"), User.Id("admin"))
         )
       }
       "user is being impersonated" when {
@@ -149,7 +188,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
           "impersonated user is on allowed users list" in {
             assertMatchRule(
               settings = TokenAuthenticationRule.Settings(
-                user = User.Id("userA"),
+                user = TokenUser.Fixed(User.Id("userA")),
                 tokenType = StaticToken(
                   AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
                   authorizationTokenFrom("Bearer abc123XYZ")
@@ -182,7 +221,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "configured static token does not correspond to the auth header one" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("userA"),
+            user = TokenUser.Fixed(User.Id("userA")),
             tokenType = StaticToken(
               AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
               authorizationTokenFrom("Bearer abc123XYZ")
@@ -196,7 +235,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "the token header holds two different values" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("userA"),
+            user = TokenUser.Fixed(User.Id("userA")),
             tokenType = StaticToken(
               AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
               authorizationTokenFrom("Bearer abc123XYZ")
@@ -213,7 +252,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "static token is passed in different header than the configured one" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("userA"),
+            user = TokenUser.Fixed(User.Id("userA")),
             tokenType = StaticToken(
               AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
               authorizationTokenFrom("Bearer abc123XYZ")
@@ -227,7 +266,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "service-token validation fails" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("svc-user"),
+            user = TokenUser.Fixed(User.Id("svc-user")),
             tokenType = ServiceToken(strictlyDefinedBearerTokenDef)
           ),
           impersonation = Impersonation.Disabled,
@@ -239,7 +278,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "service-token header is absent" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("svc-user"),
+            user = TokenUser.Fixed(User.Id("svc-user")),
             tokenType = ServiceToken(strictlyDefinedBearerTokenDef)
           ),
           impersonation = Impersonation.Disabled,
@@ -250,7 +289,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "service-token header has wrong prefix" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("svc-user"),
+            user = TokenUser.Fixed(User.Id("svc-user")),
             tokenType = ServiceToken(strictlyDefinedBearerTokenDef)
           ),
           impersonation = Impersonation.Disabled,
@@ -261,19 +300,19 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "api-key validation fails" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("api-user"),
+            user = TokenUser.Fixed(User.Id("api-user")),
             tokenType = ApiKey(apiKeyDef)
           ),
           impersonation = Impersonation.Disabled,
           headers = Set(headerFrom("Authorization" -> "Api api-key-value")),
-          esServices = MockEsServices.`with`(new MockApiKeyService(false)),
+          esServices = MockEsServices.`with`(new MockApiKeyService(ApiKeyValidationResult.Invalid)),
           denialCause = AuthenticationFailed("Token header 'Authorization' is invalid")
         )
       }
       "api-key header is absent" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("api-user"),
+            user = TokenUser.Fixed(User.Id("api-user")),
             tokenType = ApiKey(apiKeyDef)
           ),
           impersonation = Impersonation.Disabled,
@@ -284,7 +323,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       "api-key header has wrong prefix" in {
         assertNotMatchRule(
           settings = TokenAuthenticationRule.Settings(
-            user = User.Id("api-user"),
+            user = TokenUser.Fixed(User.Id("api-user")),
             tokenType = ApiKey(apiKeyDef)
           ),
           impersonation = Impersonation.Disabled,
@@ -292,12 +331,58 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
           denialCause = AuthenticationFailed("Token header 'Authorization' is invalid")
         )
       }
+      "api-key type is configured without a username and the API key has no owner" in {
+        assertNotMatchRule(
+          settings = TokenAuthenticationRule.Settings(
+            user = TokenUser.ApiKeyOwner,
+            tokenType = ApiKey(apiKeyDef)
+          ),
+          impersonation = Impersonation.Disabled,
+          headers = Set(headerFrom("Authorization" -> "ApiKey api-key-value")),
+          esServices = MockEsServices.`with`(new MockApiKeyService(validApiKey(owner = None))),
+          denialCause = AuthenticationFailed("API key 'key-id' has no owner")
+        )
+      }
+      "api-key type is configured without a username and the API key is invalid" in {
+        assertNotMatchRule(
+          settings = TokenAuthenticationRule.Settings(
+            user = TokenUser.ApiKeyOwner,
+            tokenType = ApiKey(apiKeyDef)
+          ),
+          impersonation = Impersonation.Disabled,
+          headers = Set(headerFrom("Authorization" -> "ApiKey api-key-value")),
+          esServices = MockEsServices.`with`(new MockApiKeyService(ApiKeyValidationResult.Invalid)),
+          denialCause = AuthenticationFailed("Token header 'Authorization' is invalid")
+        )
+      }
+      "api-key type is configured without a username and a user is impersonated" in {
+        assertNotMatchRule(
+          settings = TokenAuthenticationRule.Settings(
+            user = TokenUser.ApiKeyOwner,
+            tokenType = ApiKey(apiKeyDef)
+          ),
+          impersonation = impersonationOf("userA"),
+          headers = Set(basicAuthHeader("admin:pass"), impersonationHeader("userA")),
+          denialCause = Cause.ImpersonationNotSupported
+        )
+      }
+      "the impersonated user differs only in case from the username and user IDs are case sensitive" in {
+        assertNotMatchRule(
+          settings = TokenAuthenticationRule.Settings(
+            user = TokenUser.Fixed(User.Id("userA")),
+            tokenType = StaticToken(strictlyDefinedBearerTokenDef, authorizationTokenFrom("Bearer abc123XYZ"))
+          ),
+          impersonation = impersonationOf("USERA"),
+          headers = Set(basicAuthHeader("admin:pass"), impersonationHeader("USERA")),
+          denialCause = AuthenticationFailed("Impersonated user does not exist")
+        )
+      }
       "user is being impersonated" when {
         "impersonation is enabled" when {
           "admin cannot be authenticated" in {
             assertNotMatchRule(
               settings = TokenAuthenticationRule.Settings(
-                user = User.Id("userA"),
+                user = TokenUser.Fixed(User.Id("userA")),
                 tokenType = StaticToken(
                   AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
                   authorizationTokenFrom("Bearer abc123XYZ")
@@ -322,7 +407,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
           "admin cannot impersonate the given user" in {
             assertNotMatchRule(
               settings = TokenAuthenticationRule.Settings(
-                user = User.Id("userA"),
+                user = TokenUser.Fixed(User.Id("userA")),
                 tokenType = StaticToken(
                   AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
                   authorizationTokenFrom("Bearer abc123XYZ")
@@ -347,7 +432,7 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
           "rule doesn't accept given impersonated user" in {
             assertNotMatchRule(
               settings = TokenAuthenticationRule.Settings(
-                user = User.Id("userB"),
+                user = TokenUser.Fixed(User.Id("userB")),
                 tokenType = StaticToken(
                   AuthorizationTokenDef(headerNameFrom("custom-user-auth-header"), StrictlyDefined(bearer)),
                   authorizationTokenFrom("Bearer abc123XYZ")
@@ -378,9 +463,17 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       settings: TokenAuthenticationRule.Settings,
       impersonation: Impersonation = Impersonation.Disabled,
       headers: Set[Header],
-      esServices: EsServices = MockEsServices.dummy
+      esServices: EsServices = MockEsServices.dummy,
+      userIdCaseSensitivity: CaseSensitivity = CaseSensitivity.Enabled
   )(blockContextAssertion: BlockContext => Unit): Unit =
-    assertRule(settings, impersonation, headers, esServices, RuleCheckAssertion.RulePermitted(blockContextAssertion))
+    assertRule(
+      settings,
+      impersonation,
+      headers,
+      esServices,
+      RuleCheckAssertion.RulePermitted(blockContextAssertion),
+      userIdCaseSensitivity
+    )
 
   private def assertNotMatchRule(
       settings: TokenAuthenticationRule.Settings,
@@ -396,9 +489,10 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
       impersonation: Impersonation,
       headers: Set[Header],
       esServices: EsServices,
-      assertion: RuleCheckAssertion
+      assertion: RuleCheckAssertion,
+      userIdCaseSensitivity: CaseSensitivity = CaseSensitivity.Enabled
   ): Unit = {
-    val rule = new TokenAuthenticationRule(settings, CaseSensitivity.Enabled, impersonation)
+    val rule = new TokenAuthenticationRule(settings, userIdCaseSensitivity, impersonation)
     val requestContext = MockRequestContext.indices.withHeaders(headers).withEsServices(esServices)
     val blockContext = UserMetadataRequestBlockContext(
       block = mock[Block],
@@ -416,6 +510,31 @@ class TokenAuthenticationRuleTests extends AnyWordSpec with BlockContextAssertio
         loggedUser = Some(DirectlyLoggedUser(user))
       )
     }
+
+  private def apiKeyOutputBlockContextAssertion(user: User.Id): BlockContext => Unit =
+    (blockContext: BlockContext) => {
+      assertBlockContext(blockContext)(
+        loggedUser = Some(DirectlyLoggedUser(user)),
+        apiKey = Some(ApiKeyId(nes("key-id")))
+      )
+    }
+
+  private def validApiKey(owner: Option[User.Id]) =
+    ApiKeyValidationResult.Valid(ApiKeyId(nes("key-id")), "key-name", owner)
+
+  private def impersonationOf(impersonatedUser: String) =
+    Impersonation.Enabled(
+      ImpersonationSettings(
+        impersonators = List(
+          impersonatorDefFrom(
+            userIdPattern = "*",
+            impersonatorCredentials = Credentials(User.Id("admin"), PlainTextSecret("pass")),
+            impersonatedUsersIdPatterns = NonEmptyList.of(impersonatedUser)
+          )
+        ),
+        mocksProvider = NoOpMocksProvider
+      )
+    )
 
   private def impersonatedUserOutputBlockContextAssertion(user: User.Id, impersonator: User.Id): BlockContext => Unit =
     (blockContext: BlockContext) => {

@@ -1,11 +1,43 @@
 readonlyrest:
 
+  api_key_admins: ["keyadmin"]
+
   access_control_rules:
 
     # ES container initializer need this rule to configure ES instance after startup
     - name: "CONTAINER ADMIN"
       type: allow
       auth_key: admin:container
+
+    - name: "Manage own API keys (LDAP users)"
+      type: allow
+      ldap_authentication: "ldap1"
+      actions: ["cluster:admin/xpack/security/api_key/*"]
+
+    - name: "Manage own API keys (local user)"
+      type: allow
+      auth_key: localkeyuser:test
+      actions: ["cluster:admin/xpack/security/api_key/*"]
+
+    - name: "Manage all API keys"
+      type: allow
+      auth_key: keyadmin:test
+      actions: ["cluster:admin/xpack/security/api_key/*"]
+
+    - name: "Manage API keys with an API key"
+      type: allow
+      token_authentication:
+        type: "api-key"
+      actions: ["cluster:admin/xpack/security/api_key/*"]
+
+    - name: "API key of a group1 user"
+      type: allow
+      token_authentication:
+        type: "api-key"
+      ldap_authorization:
+        name: "ldap1"
+        groups_any_of: ["group1"]
+      indices: ["api_key_group1_index"]
 
     - name: "Fleet server"
       type: allow
@@ -83,3 +115,26 @@ readonlyrest:
       session_max_idle: 1h
       indices: ["concurrent_requests_index"]
       filter: '{"match":{"owner":"all"}}'
+
+  impersonation:
+    - impersonator: impersonator
+      auth_key: impersonator:test
+      users: ["*"]
+
+  # LDAP users: cartman:user2 (group1, group3), morgan:user1 (group2, group3)
+  ldaps:
+    - name: ldap1
+      host: "{LDAP1_HOST}"
+      port: {LDAP1_PORT}
+      ssl_enabled: false
+      bind_dn: "cn=admin,dc=example,dc=com"
+      bind_password: "password"
+      connection_timeout: 10s
+      request_timeout: 10s
+      cache_ttl: 60s
+      users:
+        search_user_base_DN: "ou=People,dc=example,dc=com"
+        user_id_attribute: "uid"
+      groups:
+        search_groups_base_DN: "ou=Groups,dc=example,dc=com"
+        unique_member_attribute: "uniqueMember"

@@ -18,13 +18,20 @@ package tech.beshu.ror.es.services
 
 import monix.eval.Task
 import org.elasticsearch.ElasticsearchSecurityException
+import org.elasticsearch.action.ActionListener
+import org.elasticsearch.common.bytes.BytesReference
 import org.elasticsearch.common.settings.SecureString
 import org.elasticsearch.threadpool.ThreadPool
 import org.joor.Reflect.{on, onClass}
-import tech.beshu.ror.accesscontrol.domain.{AuthorizationToken, RequestId}
+import tech.beshu.ror.accesscontrol.domain.{ApiKeyId, AuthorizationToken, RequestId, StoredApiKey}
+import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult
 import tech.beshu.ror.es.utils.EsCalls.esCall
+import tech.beshu.ror.utils.uniquelist.UniqueNonEmptyList
 import tech.beshu.ror.utils.{AccessControllerHelper, RequestIdAwareLogging}
 
+import java.lang.reflect.Method
+import java.util as ju
+import scala.jdk.CollectionConverters.*
 import scala.util.{Failure, Success, Try, Using}
 
 class ReflectionBasedApiKeyService(threadPool: ThreadPool) extends ApiKeyService {
@@ -36,8 +43,13 @@ class ReflectionBasedApiKeyService(threadPool: ThreadPool) extends ApiKeyService
 
   override def validateToken(token: AuthorizationToken)(
       implicit requestId: RequestId
-  ): Task[Boolean] =
+  ): Task[ApiKeyValidationResult] =
     underlying.validateToken(token)
+
+  override def findApiKeys(ids: UniqueNonEmptyList[ApiKeyId])(
+      implicit requestId: RequestId
+  ): Task[Map[ApiKeyId, StoredApiKey]] =
+    underlying.findApiKeys(ids)
 
 }
 
@@ -47,16 +59,32 @@ private class ApiKeyServiceRefAvailable(apiKeyServiceRef: Any, threadPool: Threa
 
   override def validateToken(token: AuthorizationToken)(
       implicit requestId: RequestId
-  ): Task[Boolean] = {
+  ): Task[ApiKeyValidationResult] = {
     parseApiKey(token) match {
       case Success(Some(apiKey)) =>
         authenticateApiKey(apiKey)
       case Success(None) =>
         logger.warn("Token cannot be parsed as ApiKey")
-        Task.now(false)
+        Task.now(ApiKeyValidationResult.Invalid)
       case Failure(ex) =>
         logger.warn("Token cannot be parsed as ApiKey", ex)
-        Task.now(false)
+        Task.now(ApiKeyValidationResult.Invalid)
+    }
+  }
+
+  override def findApiKeys(ids: UniqueNonEmptyList[ApiKeyId])(
+      implicit requestId: RequestId
+  ): Task[Map[ApiKeyId, StoredApiKey]] = {
+    val idStrings = ids.toList.map(_.value.value)
+    getApiKeysMethod match {
+      case Success(method) if method.getParameterTypes.apply(3) == classOf[Array[String]] =>
+        callGetApiKeys(method, idStrings.toArray).map(storedApiKeysFrom)
+      case Success(method) =>
+        Task
+          .parSequence(idStrings.map(id => callGetApiKeys(method, id)))
+          .map(apiKeys => storedApiKeysFrom(apiKeys.flatten))
+      case Failure(ex) =>
+        Task.raiseError(ex)
     }
   }
 
@@ -65,19 +93,82 @@ private class ApiKeyServiceRefAvailable(apiKeyServiceRef: Any, threadPool: Threa
       Option(on(apiKeyServiceRef).call("parseApiKey", secureString).get[AnyRef])
     }
 
-  private def authenticateApiKey(apiKeyCredentials: AnyRef): Task[Boolean] = {
+  private def authenticateApiKey(apiKeyCredentials: AnyRef): Task[ApiKeyValidationResult] = {
     esCall[AnyRef](on(apiKeyServiceRef).call("tryAuthenticate", threadPool.getThreadContext, apiKeyCredentials, _))
-      .map(isAuthenticated)
+      .map(validationResultFrom)
       .onErrorRecover {
-        case _: ElasticsearchSecurityException => false
+        case _: ElasticsearchSecurityException => ApiKeyValidationResult.Invalid
         case ex                                => throw ex
       }
   }
 
-  private def isAuthenticated(authenticationResult: AnyRef): Boolean = {
+  private def validationResultFrom(authenticationResult: AnyRef): ApiKeyValidationResult = {
     Option(authenticationResult)
-      .exists(result => on(result).call("isAuthenticated").get[Boolean])
+      .filter(result => on(result).call("isAuthenticated").get[Boolean])
+      .map { result =>
+        val metadata = on(result).call("getMetadata").get[ju.Map[String, AnyRef]]
+        ApiKeyValidationResult.from(
+          id = stringFrom(metadata, "_security_api_key_id"),
+          name = stringFrom(metadata, "_security_api_key_name"),
+          metadataJson = Option(metadata.get("_security_api_key_metadata")).collect { case bytes: BytesReference =>
+            bytes.utf8ToString()
+          }
+        )
+      }
+      .getOrElse(ApiKeyValidationResult.Invalid)
   }
+
+  private def stringFrom(metadata: ju.Map[String, AnyRef], key: String) =
+    Option(metadata.get(key)).collect { case value: String => value }.getOrElse("")
+
+  // The signature of `getApiKeys` changes between ES versions. The first four parameters are always the realm
+  // name(s), the user name, the API key name and the API key ID(s). The flags that follow are `false`.
+  private lazy val getApiKeysMethod: Try[Method] = Try {
+    apiKeyServiceRef.getClass.getMethods
+      .find { method =>
+        method.getName == "getApiKeys" &&
+        method.getParameterCount >= 5 &&
+        method.getParameterTypes.last == classOf[ActionListener[?]]
+      }
+      .getOrElse(throw new IllegalStateException("Cannot find the ApiKeyService.getApiKeys method"))
+  }
+
+  private def callGetApiKeys(method: Method, ids: AnyRef): Task[List[AnyRef]] = {
+    esCall[AnyRef] { listener =>
+      val arguments = method.getParameterTypes.zipWithIndex.map {
+        case (_, 3)                                                            => ids
+        case (parameterType, _) if parameterType == classOf[Boolean]           => java.lang.Boolean.FALSE
+        case (parameterType, _) if parameterType == classOf[ActionListener[?]] => listener
+        case _                                                                 => null
+      }
+      method.invoke(apiKeyServiceRef, arguments: _*)
+    }.map(apiKeysFrom)
+  }
+
+  // ES gives a collection of API keys or a response that holds them
+  private def apiKeysFrom(response: AnyRef): List[AnyRef] = response match {
+    case null                      => List.empty
+    case apiKeys: ju.Collection[?] => apiKeys.asScala.toList.map(_.asInstanceOf[AnyRef])
+    case getApiKeyResponse if hasMethod(getApiKeyResponse, "getApiKeyInfoList") =>
+      on(getApiKeyResponse)
+        .call("getApiKeyInfoList")
+        .get[ju.List[AnyRef]]
+        .asScala
+        .toList
+        .map(item => on(item).call("apiKeyInfo").get[AnyRef])
+    case getApiKeyResponse =>
+      on(getApiKeyResponse).call("getApiKeyInfos").get[Array[AnyRef]].toList
+  }
+
+  private def storedApiKeysFrom(apiKeys: List[AnyRef]): Map[ApiKeyId, StoredApiKey] =
+    apiKeys.flatMap { apiKey =>
+      ApiKeyId
+        .from(on(apiKey).call("getId").get[String])
+        .map(id => id -> StoredApiKey(id, Option(on(apiKey).call("getMetadata").get[ju.Map[String, AnyRef]]).orNull))
+    }.toMap
+
+  private def hasMethod(obj: AnyRef, name: String) =
+    obj.getClass.getMethods.exists(m => m.getName == name && m.getParameterCount == 0)
 
 }
 
@@ -85,9 +176,14 @@ private class ApiKeyServiceRefNotAvailable(cause: Throwable) extends ApiKeyServi
 
   override def validateToken(token: AuthorizationToken)(
       implicit requestId: RequestId
-  ): Task[Boolean] = Task.raiseError {
+  ): Task[ApiKeyValidationResult] = Task.raiseError(notAvailableError)
+
+  override def findApiKeys(ids: UniqueNonEmptyList[ApiKeyId])(
+      implicit requestId: RequestId
+  ): Task[Map[ApiKeyId, StoredApiKey]] = Task.raiseError(notAvailableError)
+
+  private def notAvailableError =
     new Exception("ApiKey Service Ref is not available. Please report the issue!", cause)
-  }
 
 }
 

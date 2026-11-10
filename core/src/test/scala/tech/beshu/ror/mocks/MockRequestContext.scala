@@ -35,6 +35,7 @@ import tech.beshu.ror.accesscontrol.domain.FieldLevelSecurity.RequestFieldsUsage
 import tech.beshu.ror.accesscontrol.request.RequestContext.Method
 import tech.beshu.ror.accesscontrol.request.{RequestContext, RestRequest, UserMetadataRequestContext}
 import tech.beshu.ror.es.EsServices
+import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult
 import tech.beshu.ror.es.services.EsClusterService.{
   Document,
   DocumentsAccessibility,
@@ -47,7 +48,7 @@ import tech.beshu.ror.mocks.MockEsServices.MockEsClusterService
 import tech.beshu.ror.mocks.MockRequestContext.roAction
 import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.TestsUtils.unsafeNes
-import tech.beshu.ror.utils.uniquelist.UniqueList
+import tech.beshu.ror.utils.uniquelist.{UniqueList, UniqueNonEmptyList}
 
 import java.time.{Clock, Instant}
 
@@ -443,7 +444,7 @@ object MockEsServices {
   val dummy = new EsServices(
     clusterService = new MockEsClusterService(),
     serviceAccountTokenService = new MockServiceAccountTokenService(false),
-    apiKeyService = new MockApiKeyService(false)
+    apiKeyService = new MockApiKeyService(ApiKeyValidationResult.Invalid)
   )
 
   def `with`(esClusterService: MockEsClusterService): EsServices =
@@ -577,11 +578,18 @@ object MockEsServices {
 
   }
 
-  class MockApiKeyService(validationResult: Boolean) extends ApiKeyService {
+  class MockApiKeyService(
+      validationResult: ApiKeyValidationResult,
+      storedApiKeys: Map[ApiKeyId, StoredApiKey] = Map.empty
+  ) extends ApiKeyService {
 
     override def validateToken(token: AuthorizationToken)(
         implicit requestId: RequestId
-    ): Task[Boolean] = Task.now(validationResult)
+    ): Task[ApiKeyValidationResult] = Task.now(validationResult)
+
+    override def findApiKeys(ids: UniqueNonEmptyList[ApiKeyId])(
+        implicit requestId: RequestId
+    ): Task[Map[ApiKeyId, StoredApiKey]] = Task.now(storedApiKeys.filter { case (id, _) => ids.toSet.contains(id) })
 
   }
 

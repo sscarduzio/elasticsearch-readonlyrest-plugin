@@ -23,8 +23,11 @@ import tech.beshu.ror.utils.httpclient.{HttpDeleteWithEntity, HttpGetWithEntity,
 import tech.beshu.ror.utils.misc.ScalaUtils.waitForCondition
 import tech.beshu.ror.utils.misc.Version
 
-class XpackApiManager(client: RestClient, esVersion: String)
-    extends BaseManager(client, esVersion, esNativeApi = true) {
+class XpackApiManager(
+    client: RestClient,
+    esVersion: String,
+    override val additionalHeaders: Map[String, String] = Map.empty
+) extends BaseManager(client, esVersion, esNativeApi = true) {
 
   def rollup(
       jobId: String,
@@ -121,24 +124,36 @@ class XpackApiManager(client: RestClient, esVersion: String)
     )
   }
 
-  def createApiKey(keyName: String): JsonResponse = {
-    call(createApiKeyRequest(keyName), new JsonResponse(_))
+  def createApiKey(keyName: String, metadata: Option[JSON] = None): JsonResponse = {
+    call(createApiKeyRequest(keyName, metadata), new JsonResponse(_))
   }
 
   def getApiKey(keyId: String): JsonResponse = {
     call(new HttpGet(client.from("/_security/api_key", Map("id" -> keyId))), new JsonResponse(_))
   }
 
-  def invalidateApiKey(keyId: String): JsonResponse = {
-    call(createInvalidateApiKeyRequest(keyId), new JsonResponse(_))
+  def getApiKeys(params: Map[String, String] = Map.empty): JsonResponse = {
+    call(new HttpGet(client.from("/_security/api_key", params)), new JsonResponse(_))
   }
 
-  def updateApiKey(keyId: String, roleDescriptors: Option[JSON] = None): JsonResponse = {
-    call(createUpdateApiKeyRequest(keyId, roleDescriptors), new JsonResponse(_))
+  def invalidateApiKey(keyId: String): JsonResponse = {
+    call(createInvalidateApiKeyRequest(ujson.Obj("ids" -> ujson.Arr(keyId))), new JsonResponse(_))
+  }
+
+  def invalidateApiKeys(body: JSON): JsonResponse = {
+    call(createInvalidateApiKeyRequest(body), new JsonResponse(_))
+  }
+
+  def updateApiKey(keyId: String, roleDescriptors: Option[JSON] = None, metadata: Option[JSON] = None): JsonResponse = {
+    call(createUpdateApiKeyRequest(keyId, roleDescriptors, metadata), new JsonResponse(_))
   }
 
   def bulkUpdateApiKeys(keyIds: String*): JsonResponse = {
-    call(createBulkUpdateApiKeysRequest(keyIds), new JsonResponse(_))
+    bulkUpdateApiKeysWithMetadata(keyIds, metadata = None)
+  }
+
+  def bulkUpdateApiKeysWithMetadata(keyIds: Seq[String], metadata: Option[JSON]): JsonResponse = {
+    call(createBulkUpdateApiKeysRequest(keyIds, metadata), new JsonResponse(_))
   }
 
   def queryApiKeys(nameFilter: Option[String] = None): JsonResponse = {
@@ -320,41 +335,38 @@ class XpackApiManager(client: RestClient, esVersion: String)
     request
   }
 
-  private def createApiKeyRequest(keyName: String) = {
+  private def createApiKeyRequest(keyName: String, metadata: Option[JSON]) = {
     val request = new HttpPost(client.from("/_security/api_key"))
     request.setHeader("Content-Type", "application/json")
-    request.setEntity(
-      stringEntity(s"""{"name": "$keyName", "expiration": "1d", "role_descriptors": {}}""")
-    )
+    val body = ujson.Obj("name" -> keyName, "expiration" -> "1d", "role_descriptors" -> ujson.Obj())
+    metadata.foreach(m => body("metadata") = m)
+    request.setEntity(stringEntity(ujson.write(body)))
     request
   }
 
-  private def createInvalidateApiKeyRequest(keyId: String) = {
+  private def createInvalidateApiKeyRequest(body: JSON) = {
     val request = new HttpDeleteWithEntity(client.from("/_security/api_key"))
     request.setHeader("Content-Type", "application/json")
-    request.setEntity(
-      stringEntity(s"""{"ids": ["$keyId"]}""")
-    )
+    request.setEntity(stringEntity(ujson.write(body)))
     request
   }
 
-  private def createUpdateApiKeyRequest(keyId: String, roleDescriptors: Option[JSON]) = {
+  private def createUpdateApiKeyRequest(keyId: String, roleDescriptors: Option[JSON], metadata: Option[JSON]) = {
     val request = new HttpPut(client.from(s"/_security/api_key/$keyId"))
     request.setHeader("Content-Type", "application/json")
-    val body = roleDescriptors match {
-      case Some(rd) => s"""{"role_descriptors": ${ujson.write(rd)}}"""
-      case None     => "{}"
-    }
-    request.setEntity(stringEntity(body))
+    val body = ujson.Obj()
+    roleDescriptors.foreach(rd => body("role_descriptors") = rd)
+    metadata.foreach(m => body("metadata") = m)
+    request.setEntity(stringEntity(ujson.write(body)))
     request
   }
 
-  private def createBulkUpdateApiKeysRequest(keyIds: Seq[String]) = {
+  private def createBulkUpdateApiKeysRequest(keyIds: Seq[String], metadata: Option[JSON]) = {
     val request = new HttpPost(client.from("/_security/api_key/_bulk_update"))
     request.setHeader("Content-Type", "application/json")
-    request.setEntity(
-      stringEntity(s"""{"ids": [${keyIds.map(id => s""""$id"""").mkString(",")}]}""")
-    )
+    val body = ujson.Obj("ids" -> ujson.Arr.from(keyIds))
+    metadata.foreach(m => body("metadata") = m)
+    request.setEntity(stringEntity(ujson.write(body)))
     request
   }
 

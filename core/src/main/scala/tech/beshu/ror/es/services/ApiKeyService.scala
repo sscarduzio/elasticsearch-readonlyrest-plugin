@@ -17,26 +17,64 @@
 package tech.beshu.ror.es.services
 
 import monix.eval.Task
-import tech.beshu.ror.accesscontrol.domain.{AuthorizationToken, RequestId}
+import tech.beshu.ror.accesscontrol.domain.*
 import tech.beshu.ror.accesscontrol.utils.AsyncCacheableAction
+import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult
+import tech.beshu.ror.utils.uniquelist.UniqueNonEmptyList
 
 trait ApiKeyService {
 
   def validateToken(token: AuthorizationToken)(
       implicit requestId: RequestId
-  ): Task[Boolean]
+  ): Task[ApiKeyValidationResult]
+
+  // Gives the stored API keys with the given IDs. The result has no entry for an ID that ES does not know.
+  def findApiKeys(ids: UniqueNonEmptyList[ApiKeyId])(
+      implicit requestId: RequestId
+  ): Task[Map[ApiKeyId, StoredApiKey]]
 
 }
 
+object ApiKeyService {
+
+  sealed trait ApiKeyValidationResult
+
+  object ApiKeyValidationResult {
+    case object Invalid extends ApiKeyValidationResult
+
+    final case class Valid(id: ApiKeyId, name: String, owner: Option[User.Id]) extends ApiKeyValidationResult
+
+    // The metadata JSON is the API key metadata from the ES authentication result
+    def from(id: String, name: String, metadataJson: Option[String]): ApiKeyValidationResult =
+      ApiKeyId.from(id) match {
+        case Some(apiKeyId) => Valid(apiKeyId, name, metadataJson.flatMap(ApiKeyRorMetadata.ownerFromJson))
+        case None           => Invalid
+      }
+
+  }
+
+}
+
+// ROR makes a new decorator for each request. Thus a revoked API key stops working at once.
 class CacheableApiKeyServiceDecorator(underlying: ApiKeyService) extends ApiKeyService {
 
-  private lazy val cacheableValidateToken = new AsyncCacheableAction[AuthorizationToken, Boolean](
+  private lazy val cacheableValidateToken = new AsyncCacheableAction[AuthorizationToken, ApiKeyValidationResult](
     action = (token, requestId) => underlying.validateToken(token)(requestId)
   )
 
+  private lazy val cacheableFindApiKeys =
+    new AsyncCacheableAction[UniqueNonEmptyList[ApiKeyId], Map[ApiKeyId, StoredApiKey]](
+      action = (ids, requestId) => underlying.findApiKeys(ids)(requestId)
+    )
+
   override def validateToken(token: AuthorizationToken)(
       implicit requestId: RequestId
-  ): Task[Boolean] =
+  ): Task[ApiKeyValidationResult] =
     cacheableValidateToken.call(token)
+
+  override def findApiKeys(ids: UniqueNonEmptyList[ApiKeyId])(
+      implicit requestId: RequestId
+  ): Task[Map[ApiKeyId, StoredApiKey]] =
+    cacheableFindApiKeys.call(ids)
 
 }

@@ -17,13 +17,16 @@
 package tech.beshu.ror.accesscontrol.factory.decoders
 
 import io.circe.Decoder
-import tech.beshu.ror.accesscontrol.domain.{CaseSensitivity, RorSettingsIndex}
+import tech.beshu.ror.accesscontrol.domain.User.UserIdPattern
+import tech.beshu.ror.accesscontrol.domain.{CaseSensitivity, RorSettingsIndex, UserIdPatterns}
 import tech.beshu.ror.accesscontrol.factory.GlobalSettings
 import tech.beshu.ror.accesscontrol.factory.GlobalSettings.FlsEngine
 import tech.beshu.ror.accesscontrol.factory.RawRorSettingsBasedCoreFactory.CoreCreationError
 import tech.beshu.ror.accesscontrol.factory.RawRorSettingsBasedCoreFactory.CoreCreationError.Reason.Message
+import tech.beshu.ror.accesscontrol.factory.decoders.common.idPatternDecoder
 import tech.beshu.ror.accesscontrol.utils.CirceOps.*
 import tech.beshu.ror.accesscontrol.utils.CirceOps.DecoderHelpers.optionalDecoder
+import tech.beshu.ror.utils.uniquelist.UniqueNonEmptyList
 
 object GlobalStaticSettingsDecoder {
 
@@ -38,13 +41,15 @@ object GlobalStaticSettingsDecoder {
       usersDefinitionDuplicateUsernamesValidationEnabled <- decoderFor[Boolean](
         "users_section_duplicate_usernames_detection"
       )
+      apiKeyAdmins <- decoderFor[List[UserIdPattern]]("api_key_admins")
     } yield GlobalSettings(
       showBasicAuthPrompt.getOrElse(false),
       forbiddenRequestMessage.getOrElse(GlobalSettings.defaultForbiddenRequestMessage),
       flsEngine.getOrElse(GlobalSettings.FlsEngine.ESWithLucene),
       settingsIndex,
       userIdCaseSensitivity.getOrElse(CaseSensitivity.Enabled),
-      usersDefinitionDuplicateUsernamesValidationEnabled.getOrElse(true)
+      usersDefinitionDuplicateUsernamesValidationEnabled.getOrElse(true),
+      apiKeyAdmins.flatMap(UniqueNonEmptyList.from).map(UserIdPatterns.apply)
     )
   }
 

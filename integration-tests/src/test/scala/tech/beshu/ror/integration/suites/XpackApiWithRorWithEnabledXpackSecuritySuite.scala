@@ -17,12 +17,23 @@
 package tech.beshu.ror.integration.suites
 
 import tech.beshu.ror.integration.suites.base.BaseXpackApiSuite
+import tech.beshu.ror.integration.utils.SingletonLdapContainers
 import tech.beshu.ror.utils.TestUjson.ujson
+import tech.beshu.ror.utils.containers.dependencies.ldap
 import tech.beshu.ror.utils.containers.images.ReadonlyRestWithEnabledXpackSecurityPlugin
 import tech.beshu.ror.utils.containers.images.domain.Enabled
-import tech.beshu.ror.utils.containers.{ElasticsearchNodeDataInitializer, SecurityType}
-import tech.beshu.ror.utils.elasticsearch.{DocumentManager, IndexManager, SearchManager}
+import tech.beshu.ror.utils.containers.{DependencyDef, ElasticsearchNodeDataInitializer, SecurityType}
+import tech.beshu.ror.utils.elasticsearch.BaseManager.JSON
+import tech.beshu.ror.utils.elasticsearch.{
+  BaseManager,
+  DocumentManager,
+  IndexManager,
+  RorApiManager,
+  SearchManager,
+  XpackApiManager
+}
 import tech.beshu.ror.utils.httpclient.RestClient
+import tech.beshu.ror.utils.misc.Resources.getResourceContent
 import tech.beshu.ror.utils.misc.Version
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -43,13 +54,52 @@ class XpackApiWithRorWithEnabledXpackSecuritySuite extends BaseXpackApiSuite {
       )
     )
 
+  override protected def clusterDependencies: List[DependencyDef] =
+    if (Version.greaterOrEqualThan(esVersionUsed, 7, 14, 0)) List(ldap(name = "LDAP1", SingletonLdapContainers.ldap1))
+    else Nil
+
   override protected def implementationSpecificInitializer(): ElasticsearchNodeDataInitializer = {
     (esVersion: String, adminRestClient: RestClient) =>
       {
         val documentManager = new DocumentManager(adminRestClient, esVersion)
         documentManager.createDoc(".apm-agent-configuration", 1, ujson.read("""{}""")).force()
         documentManager.createDoc(".fleet-servers", 1, ujson.read("""{}""")).force()
+        documentManager.createDoc("api_key_group1_index", 1, ujson.read("""{"name": "group1"}""")).force()
       }
+  }
+
+  private lazy val cartmanXpackApiManager = new XpackApiManager(basicAuthClient("cartman", "user2"), esVersionUsed)
+  private lazy val morganXpackApiManager = new XpackApiManager(basicAuthClient("morgan", "user1"), esVersionUsed)
+  private lazy val localKeyUserXpackApiManager =
+    new XpackApiManager(basicAuthClient("localkeyuser", "test"), esVersionUsed)
+  private lazy val keyAdminXpackApiManager = new XpackApiManager(basicAuthClient("keyadmin", "test"), esVersionUsed)
+
+  private final case class CreatedApiKey(id: String, encoded: String)
+
+  private def createApiKey(manager: XpackApiManager, name: String, metadata: Option[JSON] = None): CreatedApiKey = {
+    val response = manager.createApiKey(name, metadata)
+    response should have statusCode 200
+    val id = response.responseJson("id").str
+    val value = response.responseJson("api_key").str
+    CreatedApiKey(id, Base64.getEncoder.encodeToString(s"$id:$value".getBytes(UTF_8)))
+  }
+
+  private def apiKeySearchManager(apiKey: CreatedApiKey) =
+    new SearchManager(tokenAuthClient(s"ApiKey ${apiKey.encoded}"), esVersionUsed)
+
+  private def apiKeyMetadata(manager: XpackApiManager, id: String): JSON = {
+    val response = manager.getApiKey(id)
+    response should have statusCode 200
+    response.responseJson("api_keys")(0)("metadata")
+  }
+
+  private def apiKeyIdsIn(response: BaseManager#JsonResponse): List[String] =
+    response.responseJson("api_keys").arr.map(_("id").str).toList
+
+  private def loadTestSettings(): Unit = {
+    new RorApiManager(adminClient, esVersionUsed)
+      .updateRorTestSettings(clusterContainer.resolvedRorSettings(getResourceContent(rorSettingsFileName)))
+      .forceOkStatus()
   }
 
   "Security API" when {
@@ -230,6 +280,171 @@ class XpackApiWithRorWithEnabledXpackSecuritySuite extends BaseXpackApiSuite {
         val queryResponse = adminXpackApiManager.queryApiKeys(Some(keyName))
         queryResponse should have statusCode 200
         queryResponse.responseJson("api_keys").arr.map(_("name").str).toList should contain(keyName)
+      }
+    }
+    "personal API keys are used" should {
+      "keep the owner and the client metadata of a new API key" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-owner-key", Some(ujson.Obj("team" -> "south-park")))
+
+        val metadata = apiKeyMetadata(cartmanXpackApiManager, apiKey.id)
+        metadata("_ror")("owner").str should be("cartman")
+        metadata("team").str should be("south-park")
+      }
+      "authorize a request with an API key as the owner of the API key" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val cartmanKey = createApiKey(cartmanXpackApiManager, "cartman-group1-key")
+        val morganKey = createApiKey(morganXpackApiManager, "morgan-group1-key")
+
+        apiKeySearchManager(cartmanKey).search("api_key_group1_index") should have statusCode 200
+        // ROR hides an index that the user cannot access
+        apiKeySearchManager(morganKey).search("api_key_group1_index") should have statusCode 404
+      }
+      "reject client metadata that sets the owner" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val response = cartmanXpackApiManager.createApiKey(
+          "forged-owner-key",
+          Some(ujson.Obj("_ror" -> ujson.Obj("owner" -> "morgan")))
+        )
+        response should have statusCode 400
+      }
+      "not let a request with an API key create an API key" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-creator-key")
+        val apiKeyXpackApiManager = new XpackApiManager(tokenAuthClient(s"ApiKey ${apiKey.encoded}"), esVersionUsed)
+
+        val getResponse = apiKeyXpackApiManager.getApiKey(apiKey.id)
+        getResponse should have statusCode 200
+        getResponse.responseJson("api_keys").arr.map(_("id").str).toList should be(List(apiKey.id))
+
+        apiKeyXpackApiManager.createApiKey("key-from-key") should have statusCode 403
+      }
+      "not let an impersonated user create an API key" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        localKeyUserXpackApiManager.createApiKey("local-user-key") should have statusCode 200
+
+        loadTestSettings()
+        val impersonatingXpackApiManager = new XpackApiManager(
+          basicAuthClient("impersonator", "test"),
+          esVersionUsed,
+          additionalHeaders = Map("x-ror-impersonating" -> "localkeyuser")
+        )
+        impersonatingXpackApiManager.getApiKeys() should have statusCode 200
+        impersonatingXpackApiManager.createApiKey("impersonated-key") should have statusCode 403
+      }
+      "stop a revoked API key at once" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-revoked-key")
+        val searchManager = apiKeySearchManager(apiKey)
+        searchManager.search("api_key_group1_index") should have statusCode 200
+
+        cartmanXpackApiManager.invalidateApiKey(apiKey.id) should have statusCode 200
+
+        searchManager.search("api_key_group1_index") should have statusCode 403
+      }
+      "not show the API keys of another user" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-hidden-key")
+
+        val cartmanKeys = cartmanXpackApiManager.getApiKeys()
+        cartmanKeys should have statusCode 200
+        apiKeyIdsIn(cartmanKeys) should contain(apiKey.id)
+        cartmanKeys.responseJson("api_keys").arr.map(_("metadata")("_ror")("owner").str).toSet should be(Set("cartman"))
+
+        val morganKeys = morganXpackApiManager.getApiKeys()
+        morganKeys should have statusCode 200
+        apiKeyIdsIn(morganKeys) should not contain apiKey.id
+
+        // ES answers 404 when it finds no API key with the requested ID
+        val morganKeysById = morganXpackApiManager.getApiKey(apiKey.id)
+        morganKeysById should have statusCode 404
+        apiKeyIdsIn(morganKeysById) should be(empty)
+
+        val morganKeysByOwnerFlag = morganXpackApiManager.getApiKeys(Map("owner" -> "true"))
+        morganKeysByOwnerFlag should have statusCode 200
+        apiKeyIdsIn(morganKeysByOwnerFlag) should not contain apiKey.id
+      }
+      "not show the API keys of another user in a query" excludeES (allEs6x, allEs7xBelowEs715x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-query-key")
+
+        val cartmanQuery = cartmanXpackApiManager.queryApiKeys(Some("cartman-query-key"))
+        cartmanQuery should have statusCode 200
+        apiKeyIdsIn(cartmanQuery) should be(List(apiKey.id))
+
+        val morganQuery = morganXpackApiManager.queryApiKeys(Some("cartman-query-key"))
+        morganQuery should have statusCode 200
+        apiKeyIdsIn(morganQuery) should be(empty)
+
+        val morganQueryAll = morganXpackApiManager.queryApiKeys()
+        morganQueryAll should have statusCode 200
+        apiKeyIdsIn(morganQueryAll) should not contain apiKey.id
+      }
+      "not let a user invalidate the API key of another user" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-protected-key")
+
+        morganXpackApiManager.invalidateApiKey(apiKey.id) should have statusCode 403
+        morganXpackApiManager.invalidateApiKeys(ujson.Obj("owner" -> true)) should have statusCode 403
+        morganXpackApiManager.invalidateApiKeys(ujson.Obj("name" -> "cartman-protected-key")) should have statusCode 403
+
+        apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 200
+      }
+      "let an admin see and invalidate the API keys of all users" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-admin-key")
+
+        val adminKeys = keyAdminXpackApiManager.getApiKeys()
+        adminKeys should have statusCode 200
+        apiKeyIdsIn(adminKeys) should contain(apiKey.id)
+
+        keyAdminXpackApiManager.invalidateApiKey(apiKey.id) should have statusCode 200
+        apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 403
+      }
+      "let an admin query the API keys of all users" excludeES (allEs6x, allEs7xBelowEs715x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-admin-query-key")
+
+        val adminQuery = keyAdminXpackApiManager.queryApiKeys(Some("cartman-admin-query-key"))
+        adminQuery should have statusCode 200
+        apiKeyIdsIn(adminQuery) should be(List(apiKey.id))
+      }
+      "keep the owner when the owner updates the metadata" excludeES (allEs6x, allEs7x, allEs8xBelowEs84x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-updated-key")
+
+        cartmanXpackApiManager.updateApiKey(
+          apiKey.id,
+          metadata = Some(ujson.Obj("env" -> "prod"))
+        ) should have statusCode 200
+
+        val metadata = apiKeyMetadata(cartmanXpackApiManager, apiKey.id)
+        metadata("_ror")("owner").str should be("cartman")
+        metadata("env").str should be("prod")
+        apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 200
+      }
+      "not let a user update the API key of another user" excludeES (allEs6x, allEs7x, allEs8xBelowEs84x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-not-for-morgan-key")
+
+        morganXpackApiManager.updateApiKey(
+          apiKey.id,
+          metadata = Some(ujson.Obj("env" -> "dev"))
+        ) should have statusCode 403
+      }
+      "keep the owner when an admin updates the metadata" excludeES (allEs6x, allEs7x, allEs8xBelowEs84x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-admin-updated-key")
+
+        keyAdminXpackApiManager.updateApiKey(
+          apiKey.id,
+          metadata = Some(ujson.Obj("env" -> "qa"))
+        ) should have statusCode 200
+
+        val metadata = apiKeyMetadata(keyAdminXpackApiManager, apiKey.id)
+        metadata("_ror")("owner").str should be("cartman")
+        metadata("env").str should be("qa")
+      }
+      "not let one bulk update set the metadata of API keys of different owners" excludeES (
+        allEs6x,
+        allEs7x,
+        allEs8xBelowEs85x
+      ) in {
+        val cartmanKey = createApiKey(cartmanXpackApiManager, "cartman-bulk-key")
+        val morganKey = createApiKey(morganXpackApiManager, "morgan-bulk-key")
+
+        keyAdminXpackApiManager
+          .bulkUpdateApiKeysWithMetadata(
+            Seq(cartmanKey.id, morganKey.id),
+            Some(ujson.Obj("env" -> "qa"))
+          ) should have statusCode 403
+        keyAdminXpackApiManager.bulkUpdateApiKeys(cartmanKey.id, morganKey.id) should have statusCode 200
       }
     }
     "/_security/service endpoints are called" should {

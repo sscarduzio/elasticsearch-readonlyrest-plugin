@@ -21,38 +21,43 @@ import monix.execution.Scheduler.Implicits.global
 import org.scalamock.scalatest.MockFactory
 import org.scalatest.matchers.should.Matchers.*
 import org.scalatest.wordspec.AnyWordSpec
-import tech.beshu.ror.accesscontrol.domain.{AuthorizationToken, AuthorizationTokenPrefix, RequestId}
+import tech.beshu.ror.accesscontrol.domain.*
+import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult
+import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult.{Invalid, Valid}
 import tech.beshu.ror.es.services.{ApiKeyService, CacheableApiKeyServiceDecorator}
 import tech.beshu.ror.utils.RefinedUtils.nes
 import tech.beshu.ror.utils.WithDummyRequestIdSupport
+import tech.beshu.ror.utils.uniquelist.UniqueNonEmptyList
+
+import java.util as ju
 
 class CacheableApiKeyServiceDecoratorTest extends AnyWordSpec with MockFactory with WithDummyRequestIdSupport {
 
   "CacheableApiKeyServiceDecorator" when {
     "validateToken is called" should {
       "delegate to the underlying service and return its result" in {
-        val decorator = new CacheableApiKeyServiceDecorator(mockFor(tokenA -> true))
+        val decorator = new CacheableApiKeyServiceDecorator(mockFor(tokenA -> validKey))
 
         val result = decorator.validateToken(tokenA).runSyncUnsafe()
 
-        result should be(true)
+        result should be(validKey)
       }
       "call the underlying service only once for the same token" in {
-        val decorator = new CacheableApiKeyServiceDecorator(mockFor(tokenA -> true))
+        val decorator = new CacheableApiKeyServiceDecorator(mockFor(tokenA -> validKey))
 
         val result = for {
           r1 <- decorator.validateToken(tokenA)
           r2 <- decorator.validateToken(tokenA)
           r3 <- decorator.validateToken(tokenA)
         } yield {
-          r1 should be(true)
-          r2 should be(true)
-          r3 should be(true)
+          r1 should be(validKey)
+          r2 should be(validKey)
+          r3 should be(validKey)
         }
         result.runSyncUnsafe()
       }
       "call the underlying service separately for each distinct token" in {
-        val decorator = new CacheableApiKeyServiceDecorator(mockFor(tokenA -> true, tokenB -> false))
+        val decorator = new CacheableApiKeyServiceDecorator(mockFor(tokenA -> validKey, tokenB -> Invalid))
 
         val result = for {
           r1 <- decorator.validateToken(tokenA)
@@ -60,17 +65,45 @@ class CacheableApiKeyServiceDecoratorTest extends AnyWordSpec with MockFactory w
           r3 <- decorator.validateToken(tokenA)
           r4 <- decorator.validateToken(tokenB)
         } yield {
-          r1 should be(true)
-          r2 should be(false)
-          r3 should be(true)
-          r4 should be(false)
+          r1 should be(validKey)
+          r2 should be(Invalid)
+          r3 should be(validKey)
+          r4 should be(Invalid)
+        }
+        result.runSyncUnsafe()
+      }
+      "keep the owner of the API key" in {
+        val ownedKey = Valid(ApiKeyId(nes("key-a")), "key", Some(User.Id(nes("alice"))))
+        val decorator = new CacheableApiKeyServiceDecorator(mockFor(tokenA -> ownedKey))
+
+        decorator.validateToken(tokenA).runSyncUnsafe() should be(ownedKey)
+      }
+    }
+    "findApiKeys is called" should {
+      "call the underlying service only once for the same IDs" in {
+        val ids = UniqueNonEmptyList.of(ApiKeyId(nes("key-a")), ApiKeyId(nes("key-b")))
+        val storedKeys = Map(ApiKeyId(nes("key-a")) -> StoredApiKey(ApiKeyId(nes("key-a")), new ju.HashMap()))
+        val service = mock[ApiKeyService]
+        (service
+          .findApiKeys(_: UniqueNonEmptyList[ApiKeyId])(_: RequestId))
+          .expects(ids, *)
+          .returning(Task.now(storedKeys))
+          .once()
+        val decorator = new CacheableApiKeyServiceDecorator(service)
+
+        val result = for {
+          r1 <- decorator.findApiKeys(ids)
+          r2 <- decorator.findApiKeys(ids)
+        } yield {
+          r1 should be(storedKeys)
+          r2 should be(storedKeys)
         }
         result.runSyncUnsafe()
       }
     }
   }
 
-  private def mockFor(expectations: (AuthorizationToken, Boolean)*): ApiKeyService = {
+  private def mockFor(expectations: (AuthorizationToken, ApiKeyValidationResult)*): ApiKeyService = {
     val service = mock[ApiKeyService]
     expectations.foreach { case (token, result) =>
       (service
@@ -82,6 +115,7 @@ class CacheableApiKeyServiceDecoratorTest extends AnyWordSpec with MockFactory w
     service
   }
 
+  private lazy val validKey = Valid(ApiKeyId(nes("key-a")), "key", None)
   private lazy val tokenA = AuthorizationToken(AuthorizationTokenPrefix.NoPrefix, nes("token-a"))
   private lazy val tokenB = AuthorizationToken(AuthorizationTokenPrefix.NoPrefix, nes("token-b"))
 }

@@ -128,7 +128,8 @@ class UserDefinitionsValidatorTests extends AnyWordSpec with Matchers {
       flsEngine = GlobalSettings.FlsEngine.default,
       settingsIndex = RorSettingsIndex(IndexName.Full(nes(".readonlyrest"))),
       userIdCaseSensitivity = CaseSensitivity.Enabled,
-      usersDefinitionDuplicateUsernamesValidationEnabled = validationEnabled
+      usersDefinitionDuplicateUsernamesValidationEnabled = validationEnabled,
+      apiKeyAdmins = None
     )
   }
 

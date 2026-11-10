@@ -40,7 +40,8 @@ class UsersRuleSettingsTests extends BaseRuleSettingsDecoderTest[UsersRule] {
       flsEngine = FlsEngine.default,
       settingsIndex = RorSettingsIndex(IndexName.Full(".readonlyrest")),
       userIdCaseSensitivity = CaseSensitivity.Enabled,
-      usersDefinitionDuplicateUsernamesValidationEnabled = true
+      usersDefinitionDuplicateUsernamesValidationEnabled = true,
+      apiKeyAdmins = None
     ),
   )
 

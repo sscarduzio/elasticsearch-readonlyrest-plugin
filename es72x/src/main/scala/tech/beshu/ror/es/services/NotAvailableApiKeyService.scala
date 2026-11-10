@@ -17,14 +17,21 @@
 package tech.beshu.ror.es.services
 
 import monix.eval.Task
-import tech.beshu.ror.accesscontrol.domain.{AuthorizationToken, RequestId}
+import tech.beshu.ror.accesscontrol.domain.{ApiKeyId, AuthorizationToken, RequestId, StoredApiKey}
+import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult
+import tech.beshu.ror.utils.uniquelist.UniqueNonEmptyList
 
 object NotAvailableApiKeyService extends ApiKeyService {
 
   override def validateToken(token: AuthorizationToken)(
       implicit requestId: RequestId
-  ): Task[Boolean] = Task.raiseError {
+  ): Task[ApiKeyValidationResult] = Task.raiseError(notAvailableError)
+
+  override def findApiKeys(ids: UniqueNonEmptyList[ApiKeyId])(
+      implicit requestId: RequestId
+  ): Task[Map[ApiKeyId, StoredApiKey]] = Task.raiseError(notAvailableError)
+
+  private def notAvailableError =
     new Exception("ApiKey Service is not available in ROR version for your Elasticsearch version")
-  }
 
 }

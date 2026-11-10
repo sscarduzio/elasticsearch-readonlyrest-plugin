@@ -293,7 +293,7 @@ class GroupsRuleSettingsTests
                       authRule shouldBe an[TokenAuthenticationRule]
                       authRule.asInstanceOf[TokenAuthenticationRule].settings should be {
                         TokenAuthenticationRule.Settings(
-                          userId("morgan"),
+                          TokenAuthenticationRule.Settings.TokenUser.Fixed(userId("morgan")),
                           StaticToken(anyTokenDef, authorizationTokenFrom("Bearer abc123XYZ"))
                         )
                       }

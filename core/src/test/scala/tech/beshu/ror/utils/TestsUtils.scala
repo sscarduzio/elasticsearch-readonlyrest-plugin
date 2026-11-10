@@ -316,6 +316,7 @@ object TestsUtils {
         kibanaPolicy: Option[KibanaPolicy] = None,
         userOrigin: Option[UserOrigin] = None,
         jwt: Option[Jwt.Payload] = None,
+        apiKey: Option[ApiKeyId] = None,
         responseHeaders: Set[Header] = Set.empty,
         responseTransformations: List[ResponseTransformation] = List.empty,
         indices: Set[RequestedIndex[ClusterIndexName]] = Set.empty,
@@ -333,6 +334,7 @@ object TestsUtils {
       blockContext.blockMetadata.kibanaPolicy should be(kibanaPolicy)
       blockContext.blockMetadata.userOrigin should be(userOrigin)
       blockContext.blockMetadata.jwtToken should be(jwt)
+      blockContext.blockMetadata.apiKey should be(apiKey)
       blockContext.responseHeaders should be(responseHeaders)
       blockContext.responseTransformations should be(responseTransformations)
       blockContext match {

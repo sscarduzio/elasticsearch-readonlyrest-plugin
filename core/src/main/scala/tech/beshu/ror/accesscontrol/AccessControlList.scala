@@ -118,6 +118,8 @@ object AccessControlList {
     def forbiddenRequestMessage: String
 
     def obfuscatedHeaders: Set[Header.Name]
+
+    def apiKeyManagementPolicy: ApiKeyManagementPolicy
   }
 
   private def detailedToGenericCauses(detailedCauses: Iterable[Denied.Cause]): NonEmptySet[ForbiddenCause] = {

@@ -269,6 +269,8 @@ class AclAwareRequestFilter(settings: Settings, threadPool: ThreadPool)(
       case _ =>
         ReflectionBasedActionRequest(esContext, aclContext, threadPool) match {
           case XpackAsyncSearchRequestContext(request) => regularRequestHandler.handle(request)
+          // API keys
+          case ApiKeyEsRequestContext(request) => request.flatMap(regularRequestHandler.handle(_))
           // rollup
           case PutRollupJobEsRequestContext(request)  => regularRequestHandler.handle(request)
           case GetRollupCapsEsRequestContext(request) => regularRequestHandler.handle(request)

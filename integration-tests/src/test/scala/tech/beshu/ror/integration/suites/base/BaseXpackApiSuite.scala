@@ -61,9 +61,12 @@ trait BaseXpackApiSuite
         nodeDataInitializer(),
         implementationSpecificInitializer()
       ),
-      securityType = rorClusterSecurityType
+      securityType = rorClusterSecurityType,
+      dependentServicesContainers = clusterDependencies
     )
   )
+
+  protected def clusterDependencies: List[DependencyDef] = Nil
 
   protected def implementationSpecificInitializer(): ElasticsearchNodeDataInitializer =
     NoOpElasticsearchNodeDataInitializer

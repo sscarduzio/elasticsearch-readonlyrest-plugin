@@ -23,7 +23,7 @@ import tech.beshu.ror.accesscontrol.blocks.mocks.MocksProvider
 import tech.beshu.ror.accesscontrol.blocks.rules.Rule
 import tech.beshu.ror.accesscontrol.blocks.rules.Rule.RuleName
 import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Settings
-import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Settings.TokenType
+import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Settings.{TokenType, TokenUser}
 import tech.beshu.ror.accesscontrol.blocks.rules.auth.base.BaseAuthenticationRule
 import tech.beshu.ror.accesscontrol.blocks.rules.auth.base.impersonation.Impersonation
 import tech.beshu.ror.accesscontrol.blocks.rules.auth.base.impersonation.SimpleAuthenticationImpersonationSupport.UserExistence
@@ -32,6 +32,7 @@ import tech.beshu.ror.accesscontrol.domain.*
 import tech.beshu.ror.accesscontrol.domain.AvailableLocalUsers.Known
 import tech.beshu.ror.accesscontrol.domain.LoggedUser.DirectlyLoggedUser
 import tech.beshu.ror.accesscontrol.request.RequestContext.AuthorizationTokenRetrievingError
+import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult
 import tech.beshu.ror.implicits.*
 
 final class TokenAuthenticationRule(
@@ -42,13 +43,19 @@ final class TokenAuthenticationRule(
 
   override val name: Rule.Name = TokenAuthenticationRule.Name.name
 
-  override val localUsers: LocalUsers = LocalUsers.Available(Known(settings.user))
+  override val localUsers: LocalUsers = settings.user match {
+    case TokenUser.Fixed(user) => LocalUsers.Available(Known(user))
+    case TokenUser.ApiKeyOwner => LocalUsers.NotAvailable
+  }
 
   override def exists(user: User.Id, mocksProvider: MocksProvider)(
       implicit requestId: RequestId
   ): Task[UserExistence] = Task.now {
-    if (user === settings.user) UserExistence.Exists
-    else UserExistence.NotExist
+    settings.user match {
+      case TokenUser.Fixed(fixedUser) if user === fixedUser => UserExistence.Exists
+      case TokenUser.Fixed(_)                               => UserExistence.NotExist
+      case TokenUser.ApiKeyOwner                            => UserExistence.CannotCheck
+    }
   }
 
   override protected def tryToAuthenticateUser[B <: BlockContext: BlockContextUpdater](
@@ -67,7 +74,19 @@ final class TokenAuthenticationRule(
     }
     verification.map {
       case TokenVerificationResult.Valid =>
-        Permitted(blockContext.withBlockMetadata(_.withLoggedUser(DirectlyLoggedUser(settings.user))))
+        settings.user match {
+          case TokenUser.Fixed(user) =>
+            Permitted(blockContext.withBlockMetadata(_.withLoggedUser(DirectlyLoggedUser(user))))
+          case TokenUser.ApiKeyOwner =>
+            Denied(Cause.AuthenticationFailed("The token has no owner"))
+        }
+      case TokenVerificationResult.ValidApiKey(apiKey) =>
+        loggedUserOf(apiKey) match {
+          case Some(user) =>
+            Permitted(blockContext.withBlockMetadata(_.withLoggedUser(DirectlyLoggedUser(user)).withApiKey(apiKey.id)))
+          case None =>
+            Denied(Cause.AuthenticationFailed(s"API key '${apiKey.id.value.value.show}' has no owner"))
+        }
       case TokenVerificationResult.Missing =>
         Denied(Cause.AuthenticationFailed(s"Token header '${tokenHeaderName.show}' is missing"))
       case TokenVerificationResult.Invalid =>
@@ -76,6 +95,12 @@ final class TokenAuthenticationRule(
         Denied(Cause.AuthenticationFailed(s"Token header '${tokenHeaderName.show}' holds more than one value"))
     }
   }
+
+  private def loggedUserOf(apiKey: ApiKeyValidationResult.Valid): Option[User.Id] =
+    settings.user match {
+      case TokenUser.Fixed(user) => Some(user)
+      case TokenUser.ApiKeyOwner => apiKey.owner
+    }
 
   private def authenticateWithStaticToken(blockContext: BlockContext, tokenType: TokenType.StaticToken) =
     Task.delay {
@@ -106,7 +131,10 @@ final class TokenAuthenticationRule(
       case Right(token) =>
         blockContext.requestContext.esServices.apiKeyService
           .validateToken(token)
-          .map(TokenVerificationResult.from)
+          .map {
+            case valid: ApiKeyValidationResult.Valid => TokenVerificationResult.ValidApiKey(valid)
+            case ApiKeyValidationResult.Invalid      => TokenVerificationResult.Invalid
+          }
       case Left(error) =>
         Task.now(TokenVerificationResult.from(error))
     }
@@ -116,6 +144,7 @@ final class TokenAuthenticationRule(
 
   private object TokenVerificationResult {
     case object Valid extends TokenVerificationResult
+    final case class ValidApiKey(apiKey: ApiKeyValidationResult.Valid) extends TokenVerificationResult
     case object Missing extends TokenVerificationResult
     case object Invalid extends TokenVerificationResult
     case object Ambiguous extends TokenVerificationResult
@@ -146,9 +175,18 @@ object TokenAuthenticationRule {
     override val name: Rule.Name = Rule.Name("token_authentication")
   }
 
-  final case class Settings(user: User.Id, tokenType: TokenType)
+  final case class Settings(user: TokenUser, tokenType: TokenType)
 
   object Settings {
+    sealed trait TokenUser
+
+    object TokenUser {
+      // Each valid token logs in the same user
+      final case class Fixed(id: User.Id) extends TokenUser
+      // A valid API key logs in the user that owns the API key
+      case object ApiKeyOwner extends TokenUser
+    }
+
     sealed trait TokenType
 
     object TokenType {

@@ -24,14 +24,12 @@ import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Se
   ServiceToken,
   StaticToken
 }
+import tech.beshu.ror.accesscontrol.blocks.rules.auth.TokenAuthenticationRule.Settings.TokenUser
 import tech.beshu.ror.accesscontrol.domain.AuthorizationTokenDef.AllowedPrefix
 import tech.beshu.ror.accesscontrol.domain.AuthorizationTokenDef.AllowedPrefix.StrictlyDefined
 import tech.beshu.ror.accesscontrol.domain.AuthorizationTokenPrefix.{api, bearer}
 import tech.beshu.ror.accesscontrol.domain.{AuthorizationTokenDef, User}
-import tech.beshu.ror.accesscontrol.factory.RawRorSettingsBasedCoreFactory.CoreCreationError.Reason.{
-  MalformedValue,
-  Message
-}
+import tech.beshu.ror.accesscontrol.factory.RawRorSettingsBasedCoreFactory.CoreCreationError.Reason.Message
 import tech.beshu.ror.accesscontrol.factory.RawRorSettingsBasedCoreFactory.CoreCreationError.RulesLevelCreationError
 import tech.beshu.ror.providers.EnvVarsProvider
 import tech.beshu.ror.unit.acl.factory.decoders.rules.BaseRuleSettingsDecoderTest
@@ -57,7 +55,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("john"),
+                user = TokenUser.Fixed(User.Id("john")),
                 tokenType = StaticToken(anyTokenDef, authorizationTokenFrom("Bearer abc123XYZ"))
               )
             )
@@ -79,7 +77,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("john"),
+                user = TokenUser.Fixed(User.Id("john")),
                 tokenType = StaticToken(
                   AuthorizationTokenDef(headerNameFrom("X-Custom-Header"), AllowedPrefix.Any),
                   authorizationTokenFrom("Bearer abc123XYZ")
@@ -104,7 +102,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("john"),
+                user = TokenUser.Fixed(User.Id("john")),
                 tokenType = StaticToken(anyTokenDef, authorizationTokenFrom("Bearer abc123XYZ"))
               )
             )
@@ -125,7 +123,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("john"),
+                user = TokenUser.Fixed(User.Id("john")),
                 tokenType = StaticToken(anyTokenDef, authorizationTokenFrom("Bearer abc123XYZ"))
               )
             )
@@ -147,7 +145,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("john"),
+                user = TokenUser.Fixed(User.Id("john")),
                 tokenType = StaticToken(anyTokenDef, authorizationTokenFrom("Bearer abc123XYZ"))
               )
             )
@@ -168,7 +166,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("svc-account"),
+                user = TokenUser.Fixed(User.Id("svc-account")),
                 tokenType = ServiceToken(
                   AuthorizationTokenDef(headerNameFrom("Authorization"), StrictlyDefined(bearer))
                 )
@@ -192,7 +190,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("svc-account"),
+                user = TokenUser.Fixed(User.Id("svc-account")),
                 tokenType = ServiceToken(
                   AuthorizationTokenDef(headerNameFrom("X-Service-Token"), StrictlyDefined(bearer))
                 )
@@ -215,7 +213,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("api-user"),
+                user = TokenUser.Fixed(User.Id("api-user")),
                 tokenType = ApiKey(
                   AuthorizationTokenDef(headerNameFrom("Authorization"), StrictlyDefined(api))
                 )
@@ -239,7 +237,7 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
           assertion = rule =>
             rule.settings should be(
               Settings(
-                user = User.Id("api-user"),
+                user = TokenUser.Fixed(User.Id("api-user")),
                 tokenType = ApiKey(
                   AuthorizationTokenDef(headerNameFrom("X-Api-Key"), StrictlyDefined(api))
                 )
@@ -247,9 +245,31 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
             )
         )
       }
+      "type is 'api-key' and username is not defined" in {
+        assertDecodingSuccess(
+          yaml = s"""
+                    |readonlyrest:
+                    |
+                    |  access_control_rules:
+                    |
+                    |  - name: test_block1
+                    |    token_authentication:
+                    |      type: "api-key"
+                    |""".stripMargin,
+          assertion = rule =>
+            rule.settings should be(
+              Settings(
+                user = TokenUser.ApiKeyOwner,
+                tokenType = ApiKey(
+                  AuthorizationTokenDef(headerNameFrom("Authorization"), StrictlyDefined(api))
+                )
+              )
+            )
+        )
+      }
     }
     "not be able to be loaded from settings" when {
-      "username is not defined" in {
+      "username is not defined for a static token" in {
         assertDecodingFailure(
           yaml = s"""
                     |readonlyrest:
@@ -264,10 +284,31 @@ class TokenAuthenticationRuleSettingsTests extends BaseRuleSettingsDecoderTest[T
             errors should have size 1
             errors.head should be(
               RulesLevelCreationError(
-                MalformedValue.fromString(
-                  """token_authentication:
-                    |  token: "Bearer abc123XYZ"
-                    |""".stripMargin
+                Message(
+                  "The 'username' field is required for this token type. Only the 'api-key' token type can omit it. See: https://docs.readonlyrest.com/elasticsearch#token_authentication"
+                )
+              )
+            )
+          }
+        )
+      }
+      "username is not defined for a service token" in {
+        assertDecodingFailure(
+          yaml = s"""
+                    |readonlyrest:
+                    |
+                    |  access_control_rules:
+                    |
+                    |  - name: test_block1
+                    |    token_authentication:
+                    |      type: "service-token"
+                    |""".stripMargin,
+          assertion = { errors =>
+            errors should have size 1
+            errors.head should be(
+              RulesLevelCreationError(
+                Message(
+                  "The 'username' field is required for this token type. Only the 'api-key' token type can omit it. See: https://docs.readonlyrest.com/elasticsearch#token_authentication"
                 )
               )
             )

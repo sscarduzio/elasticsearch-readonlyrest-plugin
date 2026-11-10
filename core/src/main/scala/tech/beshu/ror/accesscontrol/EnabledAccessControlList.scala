@@ -33,7 +33,7 @@ import tech.beshu.ror.accesscontrol.blocks.rules.Rule.{AuthenticationRule, Autho
 import tech.beshu.ror.accesscontrol.blocks.rules.elasticsearch.FieldsRule
 import tech.beshu.ror.accesscontrol.blocks.{Block, BlockContext, BlockContextUpdater, Decision}
 import tech.beshu.ror.accesscontrol.domain.RorKbnLicenseType.{Enterprise, Free, Pro}
-import tech.beshu.ror.accesscontrol.domain.{Group, Header, LoggedUser, RequestId}
+import tech.beshu.ror.accesscontrol.domain.{ApiKeyManagementPolicy, Group, Header, LoggedUser, RequestId}
 import tech.beshu.ror.accesscontrol.factory.GlobalSettings
 import tech.beshu.ror.accesscontrol.request.{RequestContext, UserMetadataRequestContext}
 import tech.beshu.ror.implicits.*
@@ -452,6 +452,8 @@ object EnabledAccessControlList {
   ) extends AccessControlStaticContext {
 
     override val forbiddenRequestMessage: String = globalSettings.forbiddenRequestMessage
+
+    override val apiKeyManagementPolicy: ApiKeyManagementPolicy = globalSettings.apiKeyManagementPolicy
 
     val usedFlsEngineInFieldsRule: Option[GlobalSettings.FlsEngine] = {
       blocks
