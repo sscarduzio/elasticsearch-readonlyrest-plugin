@@ -23,7 +23,8 @@ import tech.beshu.ror.tools.core.patches.internal.filePatchers.*
 import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.*
 import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.actions.{
   ModifyRestHasPrivilegesActionClass,
-  ModifyTransportHasPrivilegesActionClass
+  ModifyTransportHasPrivilegesActionClass,
+  ModifyUpdateApiKeyRequestClass
 }
 import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.authentication.ModifyAuthenticationChainClass
 import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.authorization.*
@@ -65,6 +66,7 @@ private[patches] class Es818xPatch(rorPluginDirectory: RorPluginDirectory, esVer
         ModifyAsyncSearchSecurityClass,
         ModifySimpleRoleClass,
         ModifySecurityContextClass,
+        ModifyUpdateApiKeyRequestClass(esVersion),
       ),
       XPackSecurityJarPatchCreator(
         OpenModule,

@@ -128,6 +128,10 @@ class XpackApiManager(
     call(createApiKeyRequest(keyName, metadata), new JsonResponse(_))
   }
 
+  def createCrossClusterApiKey(keyName: String): JsonResponse = {
+    call(createCrossClusterApiKeyRequest(keyName), new JsonResponse(_))
+  }
+
   def getApiKey(keyId: String): JsonResponse = {
     call(new HttpGet(client.from("/_security/api_key", Map("id" -> keyId))), new JsonResponse(_))
   }
@@ -340,6 +344,18 @@ class XpackApiManager(
     request.setHeader("Content-Type", "application/json")
     val body = ujson.Obj("name" -> keyName, "expiration" -> "1d", "role_descriptors" -> ujson.Obj())
     metadata.foreach(m => body("metadata") = m)
+    request.setEntity(stringEntity(ujson.write(body)))
+    request
+  }
+
+  private def createCrossClusterApiKeyRequest(keyName: String) = {
+    val request = new HttpPost(client.from("/_security/cross_cluster/api_key"))
+    request.setHeader("Content-Type", "application/json")
+    val body = ujson.Obj(
+      "name" -> keyName,
+      "expiration" -> "1d",
+      "access" -> ujson.Obj("search" -> ujson.Arr(ujson.Obj("names" -> ujson.Arr("*"))))
+    )
     request.setEntity(stringEntity(ujson.write(body)))
     request
   }

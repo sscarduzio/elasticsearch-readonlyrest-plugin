@@ -79,6 +79,8 @@ class ApiKeyEsRequestContext private (
     apiKeyAction match {
       case ApiKeyAction.Create(sourceApiKeyId) =>
         setOwnerOfNewApiKey(blockMetadata, sourceApiKeyId)
+      case ApiKeyAction.CreateCrossCluster =>
+        checkCrossClusterCreation(caller, blockMetadata)
       case ApiKeyAction.Get =>
         caller match {
           case ApiKeyCaller.Admin => ModificationResult.Modified
@@ -123,6 +125,22 @@ class ApiKeyEsRequestContext private (
             logger.error("Cannot set the owner of the new API key", ex)
             ModificationResult.CannotModify
         }
+    }
+  }
+
+  // A cross-cluster API key has no owner. Thus only an admin can create it and see it.
+  private def checkCrossClusterCreation(caller: ApiKeyCaller, blockMetadata: BlockMetadata)(
+      implicit requestId: RequestId
+  ): ModificationResult = {
+    (caller, policy.ownerOfNewKey(blockMetadata)) match {
+      case (_, Left(reason)) =>
+        logger.debug(reason)
+        ModificationResult.ShouldBeInterrupted
+      case (ApiKeyCaller.Admin, Right(_)) =>
+        ModificationResult.Modified
+      case (ApiKeyCaller.Regular(_) | ApiKeyCaller.Anonymous, Right(_)) =>
+        logger.debug("Only an API key admin can create a cross-cluster API key")
+        ModificationResult.ShouldBeInterrupted
     }
   }
 
@@ -187,7 +205,8 @@ class ApiKeyEsRequestContext private (
   }
 
   // ES selects all API keys for the owner, user, realm and name forms, because ES sees each caller as the same user.
-  // Thus a caller who is not an admin can invalidate only by API key IDs.
+  // Thus a caller who is not an admin can invalidate only by API key IDs. The owner flag can come with the IDs,
+  // because ES then selects only the keys with these IDs.
   private def checkInvalidation(caller: ApiKeyCaller)(
       implicit requestId: RequestId
   ): ModificationResult = {
@@ -195,13 +214,12 @@ class ApiKeyEsRequestContext private (
       ids <- ApiKeyEsRequestContext.idsToInvalidateIn(actionRequest)
       otherCriteria <- Try {
         List("getRealmName", "getUserName", "getName")
-          .exists(method => Option(on(actionRequest).call(method).get[String]).exists(_.nonEmpty)) ||
-        on(actionRequest).call("ownedByAuthenticatedUser").get[Boolean]
+          .exists(method => Option(on(actionRequest).call(method).get[String]).exists(_.nonEmpty))
       }
       apiKeys <- storedApiKeys
     } yield {
       ids match {
-        case Some(apiKeyIds) if !otherCriteria && mayManageAll(caller, apiKeyIds, apiKeys) =>
+        case Some(apiKeyIds) if !otherCriteria && mayInvalidateAll(caller, apiKeyIds, apiKeys) =>
           ModificationResult.Modified
         case _ =>
           logger.debug("A user who is not an API key admin can invalidate only own API keys, and only by their IDs")
@@ -218,6 +236,8 @@ class ApiKeyEsRequestContext private (
   }
 
   // ES replaces the client fields of the metadata. ROR keeps the stored `_ror` object, so the owner does not change.
+  // The patched ES validation lets the client send a `_ror` object, because the get and query APIs show it. ROR
+  // replaces it with the stored `_ror` object, or removes it when the API key has no stored `_ror` object.
   private def checkUpdate(caller: ApiKeyCaller, ids: UniqueNonEmptyList[ApiKeyId])(
       implicit requestId: RequestId
   ): ModificationResult = {
@@ -235,6 +255,7 @@ class ApiKeyEsRequestContext private (
           case Some(metadata) =>
             ids.toList.map(id => apiKeys.get(id).flatMap(_.rorObject)).distinct match {
               case None :: Nil =>
+                on(actionRequest).set("metadata", ApiKeyRorMetadata.withoutRorObject(metadata))
                 ModificationResult.Modified
               case Some(rorObject) :: Nil =>
                 on(actionRequest).set("metadata", ApiKeyRorMetadata.withRorObject(metadata, rorObject))
@@ -262,6 +283,14 @@ class ApiKeyEsRequestContext private (
   ) =
     ids.toList.forall(id => policy.mayManage(caller, apiKeys.get(id).flatMap(_.owner)))
 
+  // An ID that ES does not know selects no API key. Thus there is nothing to check for it.
+  private def mayInvalidateAll(
+      caller: ApiKeyCaller,
+      ids: UniqueNonEmptyList[ApiKeyId],
+      apiKeys: Map[ApiKeyId, StoredApiKey]
+  ) =
+    ids.toList.forall(id => apiKeys.get(id).forall(apiKey => policy.mayManage(caller, apiKey.owner)))
+
   private def metadataOf(request: ActionRequest): Try[ju.Map[String, AnyRef]] =
     Try(on(request).call("getMetadata").get[ju.Map[String, AnyRef]])
 
@@ -277,13 +306,14 @@ object ApiKeyEsRequestContext {
   object ApiKeyAction {
     // The source API key ID is set for a clone only
     final case class Create(sourceApiKeyId: Option[ApiKeyId]) extends ApiKeyAction
+    case object CreateCrossCluster extends ApiKeyAction
     case object Get extends ApiKeyAction
     case object Query extends ApiKeyAction
     case object Invalidate extends ApiKeyAction
     final case class Update(ids: UniqueNonEmptyList[ApiKeyId]) extends ApiKeyAction
   }
 
-  // The grant action and the create cross-cluster API key action are not here. Their API keys have no owner.
+  // The grant action is not here. Its API keys have no owner.
   def unapply(arg: ReflectionBasedActionRequest): Option[Task[ApiKeyEsRequestContext]] = {
     val request = arg.esContext.actionRequest
     apiKeyActionFrom(arg.esContext.action, request).map { apiKeyAction =>
@@ -297,6 +327,8 @@ object ApiKeyEsRequestContext {
     action.value match {
       case "cluster:admin/xpack/security/api_key/create" =>
         Some(Success(ApiKeyAction.Create(None)))
+      case "cluster:admin/xpack/security/cross_cluster/api_key/create" =>
+        Some(Success(ApiKeyAction.CreateCrossCluster))
       case "cluster:admin/xpack/security/api_key/clone" =>
         Some(Try(Some(sourceApiKeyIdOf(request))).map(ApiKeyAction.Create.apply))
       case "cluster:admin/xpack/security/api_key/get" =>
@@ -346,10 +378,10 @@ object ApiKeyEsRequestContext {
       esContext: EsContext
   ): Task[Try[Map[ApiKeyId, StoredApiKey]]] = {
     val ids = apiKeyAction.toOption.flatMap {
-      case ApiKeyAction.Create(sourceApiKeyId)   => sourceApiKeyId.map(UniqueNonEmptyList.of(_))
-      case ApiKeyAction.Invalidate               => idsToInvalidateIn(request).toOption.flatten
-      case ApiKeyAction.Update(updatedIds)       => Some(updatedIds)
-      case ApiKeyAction.Get | ApiKeyAction.Query => None
+      case ApiKeyAction.Create(sourceApiKeyId) => sourceApiKeyId.map(UniqueNonEmptyList.of(_))
+      case ApiKeyAction.Invalidate             => idsToInvalidateIn(request).toOption.flatten
+      case ApiKeyAction.Update(updatedIds)     => Some(updatedIds)
+      case ApiKeyAction.CreateCrossCluster | ApiKeyAction.Get | ApiKeyAction.Query => None
     }
     ids match {
       case Some(apiKeyIds) =>

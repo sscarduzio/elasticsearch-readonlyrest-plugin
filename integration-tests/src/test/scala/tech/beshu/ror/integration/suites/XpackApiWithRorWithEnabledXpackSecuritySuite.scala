@@ -381,6 +381,35 @@ class XpackApiWithRorWithEnabledXpackSecuritySuite extends BaseXpackApiSuite {
 
         apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 200
       }
+      "let a user invalidate an API key ID that does not exist" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val response = morganXpackApiManager.invalidateApiKey("unknown-api-key-id")
+
+        response should have statusCode 200
+        response.responseJson("invalidated_api_keys").arr should be(empty)
+      }
+      "let a user invalidate own API keys by IDs with the owner flag" excludeES (allEs6x, allEs7xBelowEs714x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-owner-flag-key")
+
+        val response = cartmanXpackApiManager.invalidateApiKeys(
+          ujson.Obj("ids" -> ujson.Arr(apiKey.id), "owner" -> true)
+        )
+        response should have statusCode 200
+        response.responseJson("invalidated_api_keys").arr.map(_.str).toList should be(List(apiKey.id))
+
+        apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 403
+      }
+      "not let a user invalidate the API key of another user by IDs with the owner flag" excludeES (
+        allEs6x,
+        allEs7xBelowEs714x
+      ) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-owner-flag-protected-key")
+
+        morganXpackApiManager.invalidateApiKeys(
+          ujson.Obj("ids" -> ujson.Arr(apiKey.id), "owner" -> true)
+        ) should have statusCode 403
+
+        apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 200
+      }
       "let an admin see and invalidate the API keys of all users" excludeES (allEs6x, allEs7xBelowEs714x) in {
         val apiKey = createApiKey(cartmanXpackApiManager, "cartman-admin-key")
 
@@ -430,6 +459,70 @@ class XpackApiWithRorWithEnabledXpackSecuritySuite extends BaseXpackApiSuite {
         val metadata = apiKeyMetadata(keyAdminXpackApiManager, apiKey.id)
         metadata("_ror")("owner").str should be("cartman")
         metadata("env").str should be("qa")
+      }
+      "accept an update with the metadata that ES gave, with the _ror object" excludeES (
+        allEs6x,
+        allEs7x,
+        allEs8xBelowEs84x
+      ) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-round-trip-key")
+        val fetchedMetadata = apiKeyMetadata(cartmanXpackApiManager, apiKey.id)
+        fetchedMetadata("env") = "prod"
+
+        cartmanXpackApiManager.updateApiKey(apiKey.id, metadata = Some(fetchedMetadata)) should have statusCode 200
+
+        val metadata = apiKeyMetadata(cartmanXpackApiManager, apiKey.id)
+        metadata("_ror")("owner").str should be("cartman")
+        metadata("env").str should be("prod")
+      }
+      "keep the stored owner when an update sends another owner" excludeES (allEs6x, allEs7x, allEs8xBelowEs84x) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-forged-update-key")
+
+        cartmanXpackApiManager.updateApiKey(
+          apiKey.id,
+          metadata = Some(ujson.Obj("_ror" -> ujson.Obj("owner" -> "morgan"), "env" -> "prod"))
+        ) should have statusCode 200
+
+        val metadata = apiKeyMetadata(cartmanXpackApiManager, apiKey.id)
+        metadata("_ror")("owner").str should be("cartman")
+        metadata("env").str should be("prod")
+        apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 200
+      }
+      "not let an update give an owner to an API key that has no owner" excludeES (
+        allEs6x,
+        allEs7x,
+        allEs8xBelowEs84x
+      ) in {
+        val noUserXpackApiManager = new XpackApiManager(authHeader("x-no-user-api-key", "true"), esVersionUsed)
+        val apiKey = createApiKey(noUserXpackApiManager, "no-owner-key")
+        apiKeyMetadata(keyAdminXpackApiManager, apiKey.id).obj.contains("_ror") should be(false)
+
+        keyAdminXpackApiManager.updateApiKey(
+          apiKey.id,
+          metadata = Some(ujson.Obj("_ror" -> ujson.Obj("owner" -> "cartman"), "env" -> "prod"))
+        ) should have statusCode 200
+
+        val metadata = apiKeyMetadata(keyAdminXpackApiManager, apiKey.id)
+        metadata.obj.contains("_ror") should be(false)
+        metadata("env").str should be("prod")
+        // The "API key of a group1 user" block needs an owner. Thus no block allows this search.
+        apiKeySearchManager(apiKey).search("api_key_group1_index").isSuccess should be(false)
+      }
+      "accept a bulk update with the metadata that ES gave, with the _ror object" excludeES (
+        allEs6x,
+        allEs7x,
+        allEs8xBelowEs85x
+      ) in {
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-bulk-round-trip-key")
+        val fetchedMetadata = apiKeyMetadata(cartmanXpackApiManager, apiKey.id)
+        fetchedMetadata("env") = "prod"
+
+        cartmanXpackApiManager
+          .bulkUpdateApiKeysWithMetadata(Seq(apiKey.id), Some(fetchedMetadata)) should have statusCode 200
+
+        val metadata = apiKeyMetadata(cartmanXpackApiManager, apiKey.id)
+        metadata("_ror")("owner").str should be("cartman")
+        metadata("env").str should be("prod")
       }
       "not let one bulk update set the metadata of API keys of different owners" excludeES (
         allEs6x,

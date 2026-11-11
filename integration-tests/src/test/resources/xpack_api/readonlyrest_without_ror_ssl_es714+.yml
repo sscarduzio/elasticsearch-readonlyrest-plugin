@@ -24,6 +24,12 @@ readonlyrest:
       auth_key: keyadmin:test
       actions: ["cluster:admin/xpack/security/api_key/*"]
 
+    # No user is logged in, so a new API key has no owner
+    - name: "Create API keys with no logged user"
+      type: allow
+      headers_and: ["x-no-user-api-key:true"]
+      actions: ["cluster:admin/xpack/security/api_key/create"]
+
     - name: "Manage API keys with an API key"
       type: allow
       token_authentication:

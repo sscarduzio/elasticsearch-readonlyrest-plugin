@@ -107,10 +107,12 @@ final class ApiKeyManagementPolicy(admins: Option[UserIdPatterns], val userIdCas
 
   def callerFrom(blockMetadata: BlockMetadata): ApiKeyCaller =
     blockMetadata.loggedUser.map(_.id) match {
-      case Some(id) if adminsMatcher.exists(_.`match`(id)) => ApiKeyCaller.Admin
-      case Some(id)                                        => ApiKeyCaller.Regular(id)
-      case None                                            => ApiKeyCaller.Anonymous
+      case Some(id) if isAdmin(id) => ApiKeyCaller.Admin
+      case Some(id)                => ApiKeyCaller.Regular(id)
+      case None                    => ApiKeyCaller.Anonymous
     }
+
+  def isAdmin(id: User.Id): Boolean = adminsMatcher.exists(_.`match`(id))
 
   def mayManage(caller: ApiKeyCaller, keyOwner: Option[User.Id]): Boolean = caller match {
     case ApiKeyCaller.Admin       => true

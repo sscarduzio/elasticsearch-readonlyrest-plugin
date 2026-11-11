@@ -1,0 +1,21 @@
+readonlyrest:
+
+  api_key_admins: ["keyadmin"]
+
+  access_control_rules:
+
+    # ES container initializer need this rule to configure ES instance after startup
+    - name: "CONTAINER ADMIN"
+      type: allow
+      auth_key: admin:container
+
+    # The ACL allows the actions for both users. Thus only the owner checks of ROR stop a user.
+    - name: "Manage all API keys"
+      type: allow
+      auth_key: keyadmin:test
+      actions: ["cluster:admin/xpack/security/api_key/*", "cluster:admin/xpack/security/cross_cluster/api_key/*"]
+
+    - name: "Manage own API keys"
+      type: allow
+      auth_key: keyuser:test
+      actions: ["cluster:admin/xpack/security/api_key/*", "cluster:admin/xpack/security/cross_cluster/api_key/*"]

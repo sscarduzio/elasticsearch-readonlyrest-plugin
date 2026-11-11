@@ -22,7 +22,10 @@ import tech.beshu.ror.tools.core.patches.base.TransportNetty4AwareEsPatch
 import tech.beshu.ror.tools.core.patches.internal.RorPluginDirectory
 import tech.beshu.ror.tools.core.patches.internal.filePatchers.*
 import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.*
-import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.actions.ModifyRestHasPrivilegesActionClass
+import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.actions.{
+  ModifyRestHasPrivilegesActionClass,
+  ModifyUpdateApiKeyRequestClass
+}
 import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.authentication.ModifyAuthenticationChainClass
 import tech.beshu.ror.tools.core.patches.internal.modifiers.bytecodeJars.authorization.{
   CreateRorAuthorizationInfoProviderClass,
@@ -86,6 +89,7 @@ private[patches] class Es815xPatch(rorPluginDirectory: RorPluginDirectory, esVer
         ModifyApplicationPermissionClass,
         ModifyAsyncSearchSecurityClass,
         ModifySecurityContextClass,
+        ModifyUpdateApiKeyRequestClass(esVersion),
       ),
       XPackSecurityJarPatchCreator(
         OpenModule,
