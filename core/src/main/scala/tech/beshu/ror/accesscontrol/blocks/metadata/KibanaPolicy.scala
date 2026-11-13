@@ -32,7 +32,7 @@ final case class KibanaPolicy(
 object KibanaPolicy {
 
   def default: KibanaPolicy = KibanaPolicy(
-    access = KibanaAccess.Unrestricted,
+    access = KibanaAccess.Unrestricted(explicit = false),
     index = KibanaIndexName.default,
     templateIndex = None,
     hiddenApps = Set.empty,

@@ -56,7 +56,7 @@ class KibanaUserDataRuleTests extends BaseKibanaAccessBasedTests[KibanaUserDataR
         val kibanaTemplateIndex = kibanaIndexName("kibana_template_index")
         val rule = createRuleFrom(
           KibanaUserDataRule.Settings(
-            access = KibanaAccess.Unrestricted,
+            access = KibanaAccess.Unrestricted(explicit = true),
             kibanaIndex = AlreadyResolved(KibanaIndexName.default),
             kibanaTemplateIndex = Some(AlreadyResolved(kibanaTemplateIndex)),
             appsToHide = Set.empty,
@@ -70,7 +70,7 @@ class KibanaUserDataRuleTests extends BaseKibanaAccessBasedTests[KibanaUserDataR
           BlockMetadata.empty
             .withLoggedUser(LoggedUser.DirectlyLoggedUser(User.Id("user1")))
             .withCurrentGroupId(GroupId("mygroup"))
-            .withKibanaAccess(KibanaAccess.Unrestricted)
+            .withKibanaAccess(KibanaAccess.Unrestricted(explicit = true))
             .withKibanaIndex(KibanaIndexName.default)
             .withKibanaTemplateIndex(kibanaTemplateIndex)
         }
@@ -82,7 +82,7 @@ class KibanaUserDataRuleTests extends BaseKibanaAccessBasedTests[KibanaUserDataR
           UniqueNonEmptyList.of(FullNameKibanaApp("app1"), FullNameKibanaApp("app2"))
         val rule = createRuleFrom(
           KibanaUserDataRule.Settings(
-            access = KibanaAccess.Unrestricted,
+            access = KibanaAccess.Unrestricted(explicit = true),
             kibanaIndex = AlreadyResolved(KibanaIndexName.default),
             kibanaTemplateIndex = None,
             appsToHide = apps.toCovariantSet,
@@ -96,7 +96,7 @@ class KibanaUserDataRuleTests extends BaseKibanaAccessBasedTests[KibanaUserDataR
           BlockMetadata.empty
             .withLoggedUser(LoggedUser.DirectlyLoggedUser(User.Id("user1")))
             .withCurrentGroupId(GroupId("mygroup"))
-            .withKibanaAccess(KibanaAccess.Unrestricted)
+            .withKibanaAccess(KibanaAccess.Unrestricted(explicit = true))
             .withKibanaIndex(KibanaIndexName.default)
             .withHiddenKibanaApps(apps)
         }
@@ -120,7 +120,7 @@ class KibanaUserDataRuleTests extends BaseKibanaAccessBasedTests[KibanaUserDataR
         )
         val rule = createRuleFrom(
           KibanaUserDataRule.Settings(
-            access = KibanaAccess.Unrestricted,
+            access = KibanaAccess.Unrestricted(explicit = true),
             kibanaIndex = AlreadyResolved(KibanaIndexName.default),
             kibanaTemplateIndex = None,
             appsToHide = Set.empty,
@@ -134,7 +134,7 @@ class KibanaUserDataRuleTests extends BaseKibanaAccessBasedTests[KibanaUserDataR
           BlockMetadata.empty
             .withLoggedUser(LoggedUser.DirectlyLoggedUser(User.Id("user1")))
             .withCurrentGroupId(GroupId("mygroup"))
-            .withKibanaAccess(KibanaAccess.Unrestricted)
+            .withKibanaAccess(KibanaAccess.Unrestricted(explicit = true))
             .withKibanaIndex(KibanaIndexName.default)
             .withAllowedKibanaApiPaths(paths)
         }
@@ -167,7 +167,7 @@ class KibanaUserDataRuleTests extends BaseKibanaAccessBasedTests[KibanaUserDataR
         }
         val rule = createRuleFrom(
           KibanaUserDataRule.Settings(
-            access = KibanaAccess.Unrestricted,
+            access = KibanaAccess.Unrestricted(explicit = true),
             kibanaIndex = AlreadyResolved(KibanaIndexName.default),
             kibanaTemplateIndex = None,
             appsToHide = Set.empty,
@@ -181,7 +181,7 @@ class KibanaUserDataRuleTests extends BaseKibanaAccessBasedTests[KibanaUserDataR
           BlockMetadata.empty
             .withLoggedUser(LoggedUser.DirectlyLoggedUser(User.Id("user1")))
             .withCurrentGroupId(GroupId("mygroup"))
-            .withKibanaAccess(KibanaAccess.Unrestricted)
+            .withKibanaAccess(KibanaAccess.Unrestricted(explicit = true))
             .withKibanaIndex(KibanaIndexName.default)
             .withKibanaGenericMetadata(
               JsonTree.Object(

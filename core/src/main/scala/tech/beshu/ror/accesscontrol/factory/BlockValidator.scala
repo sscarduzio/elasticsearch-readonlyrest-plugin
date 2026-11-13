@@ -127,8 +127,8 @@ object BlockValidator {
   ): Rule => Option[KibanaRuleTogetherWith] = {
     case _: ActionsRule =>
       determineKibanaAccessInBlock(blockName, kibanaRules) match {
-        case KibanaAccess.Unrestricted => None
-        case _                         => Some(KibanaRuleTogetherWith.ActionsRule)
+        case KibanaAccess.Unrestricted(_) => None
+        case _                            => Some(KibanaRuleTogetherWith.ActionsRule)
       }
     case _: FilterRule =>
       Some(KibanaRuleTogetherWith.FilterRule)
@@ -154,7 +154,9 @@ object BlockValidator {
       case r: KibanaUserDataRule => r.settings.access
     } match {
       case Nil =>
-        KibanaAccess.Unrestricted // no kibana access-level related rule - it's the Unrestricted access
+        KibanaAccess.Unrestricted(explicit =
+          false
+        ) // no kibana access-level related rule - it's the Unrestricted access
       case head :: Nil =>
         head
       case head :: _ =>

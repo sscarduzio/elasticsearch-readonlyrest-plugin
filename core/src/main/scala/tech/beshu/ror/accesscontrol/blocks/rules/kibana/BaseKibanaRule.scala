@@ -61,7 +61,11 @@ abstract class BaseKibanaRule(val settings: Settings)
 
   private lazy val isUnrestrictedAccessConfigured = ProcessingContext.create { (bc, _) =>
     given BlockContext = bc
-    val result = settings.access === KibanaAccess.Unrestricted
+    val result = settings.access match {
+      case KibanaAccess.Unrestricted(_)                                                                          => true
+      case KibanaAccess.RO | KibanaAccess.ROStrict | KibanaAccess.RW | KibanaAccess.Admin | KibanaAccess.ApiOnly =>
+        false
+    }
     logger.debug(s"Is unrestricted access configured? ${result.show}")
     result
   }
@@ -256,8 +260,8 @@ abstract class BaseKibanaRule(val settings: Settings)
 
   private lazy val kibanaCanBeModified = ProcessingContext.create { (bc, _) =>
     val result = settings.access match {
-      case RO | ROStrict | ApiOnly   => false
-      case RW | Admin | Unrestricted => true
+      case RO | ROStrict | ApiOnly      => false
+      case RW | Admin | Unrestricted(_) => true
     }
     given BlockContext = bc
     logger.debug(s"Can Kibana be modified? ${result.show}")

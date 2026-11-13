@@ -1,7 +1,5 @@
 readonlyrest:
 
-  api_key_admins: ["keyadmin"]
-
   access_control_rules:
 
     # ES container initializer need this rule to configure ES instance after startup
@@ -19,10 +17,20 @@ readonlyrest:
       auth_key: localkeyuser:test
       actions: ["cluster:admin/xpack/security/api_key/*"]
 
+    # The Kibana access admin or unrestricted, set by a kibana rule, lets a user manage the API keys of all users.
+    # The kibana rule allows the API key actions. A block with the access admin cannot have the actions rule.
     - name: "Manage all API keys"
       type: allow
       auth_key: keyadmin:test
+      kibana:
+        access: admin
+
+    - name: "Manage all API keys (unrestricted Kibana access)"
+      type: allow
+      auth_key: unrestrictedkeyadmin:test
       actions: ["cluster:admin/xpack/security/api_key/*"]
+      kibana:
+        access: unrestricted
 
     # No user is logged in, so a new API key has no owner
     - name: "Create API keys with no logged user"

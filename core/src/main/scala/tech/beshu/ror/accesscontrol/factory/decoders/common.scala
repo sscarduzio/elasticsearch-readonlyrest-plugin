@@ -295,7 +295,7 @@ object common extends RequestIdAwareLogging {
         case "rw"           => Right(KibanaAccess.RW)
         case "api_only"     => Right(KibanaAccess.ApiOnly)
         case "admin"        => Right(KibanaAccess.Admin)
-        case "unrestricted" => Right(KibanaAccess.Unrestricted)
+        case "unrestricted" => Right(KibanaAccess.Unrestricted(explicit = true))
         case unknown        =>
           Left(
             CoreCreationError.ValueLevelCreationError(

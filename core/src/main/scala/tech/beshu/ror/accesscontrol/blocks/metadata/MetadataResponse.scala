@@ -156,12 +156,12 @@ private object UserMetadataValue {
     Encoder.forProduct2("id", "name")(g => (g.id.value.value, g.name.value.value))
 
   private implicit lazy val kibanaAccessEncoder: Encoder[KibanaAccess] = Encoder.encodeString.contramap {
-    case KibanaAccess.RO           => "ro"
-    case KibanaAccess.ROStrict     => "ro_strict"
-    case KibanaAccess.RW           => "rw"
-    case KibanaAccess.Admin        => "admin"
-    case KibanaAccess.ApiOnly      => "api_only"
-    case KibanaAccess.Unrestricted => "unrestricted"
+    case KibanaAccess.RO              => "ro"
+    case KibanaAccess.ROStrict        => "ro_strict"
+    case KibanaAccess.RW              => "rw"
+    case KibanaAccess.Admin           => "admin"
+    case KibanaAccess.ApiOnly         => "api_only"
+    case KibanaAccess.Unrestricted(_) => "unrestricted"
   }
 
   private implicit lazy val allowedHttpMethodEncoder: Encoder[AllowedHttpMethod] = Encoder.encodeString.contramap {

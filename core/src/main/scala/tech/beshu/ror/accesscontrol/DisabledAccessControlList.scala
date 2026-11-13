@@ -24,7 +24,7 @@ import tech.beshu.ror.accesscontrol.AccessControlList.{
 }
 import tech.beshu.ror.accesscontrol.blocks.BlockContext.UserMetadataRequestBlockContext
 import tech.beshu.ror.accesscontrol.blocks.{Block, BlockContext, BlockContextUpdater}
-import tech.beshu.ror.accesscontrol.domain.{ApiKeyManagementPolicy, Header}
+import tech.beshu.ror.accesscontrol.domain.{ApiKeyManagementPolicy, CaseSensitivity, Header}
 import tech.beshu.ror.accesscontrol.factory.GlobalSettings
 import tech.beshu.ror.accesscontrol.request.{RequestContext, UserMetadataRequestContext}
 import tech.beshu.ror.syntax.*
@@ -48,7 +48,7 @@ object DisabledAccessControlList extends AccessControlList {
     override val doesRequirePassword: Boolean = false
     override val forbiddenRequestMessage: String = ""
     override val obfuscatedHeaders: Set[Header.Name] = Set.empty
-    override val apiKeyManagementPolicy: ApiKeyManagementPolicy = ApiKeyManagementPolicy.noAdmins
+    override val apiKeyManagementPolicy: ApiKeyManagementPolicy = new ApiKeyManagementPolicy(CaseSensitivity.Enabled)
   }
 
   override def withBlockTransformation(f: Block => Block): AccessControlList = DisabledAccessControlList

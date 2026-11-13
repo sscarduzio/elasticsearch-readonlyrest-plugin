@@ -224,7 +224,7 @@ class KibanaUserDataRuleSettingsTests
                        |
                        |""".stripMargin,
               assertion = rule => {
-                rule.settings.access should be(KibanaAccess.Unrestricted)
+                rule.settings.access should be(KibanaAccess.Unrestricted(explicit = true))
                 rule.settings.kibanaIndex should be(AlreadyResolved(kibanaIndexName(".kibana")))
                 rule.settings.kibanaTemplateIndex should be(None)
                 rule.settings.appsToHide should be(Set.empty)
@@ -247,7 +247,7 @@ class KibanaUserDataRuleSettingsTests
                        |
                        |""".stripMargin,
               assertion = rule => {
-                rule.settings.access should be(KibanaAccess.Unrestricted)
+                rule.settings.access should be(KibanaAccess.Unrestricted(explicit = true))
                 rule.settings.kibanaIndex should be(AlreadyResolved(kibanaIndexName(".kibana")))
                 rule.settings.kibanaTemplateIndex should be(None)
                 rule.settings.appsToHide should be(Set.empty)

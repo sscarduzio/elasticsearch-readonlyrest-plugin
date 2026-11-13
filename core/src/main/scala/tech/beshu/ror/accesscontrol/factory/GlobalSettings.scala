@@ -16,7 +16,7 @@
  */
 package tech.beshu.ror.accesscontrol.factory
 
-import tech.beshu.ror.accesscontrol.domain.{ApiKeyManagementPolicy, CaseSensitivity, RorSettingsIndex, UserIdPatterns}
+import tech.beshu.ror.accesscontrol.domain.{CaseSensitivity, RorSettingsIndex}
 
 final case class GlobalSettings(
     showBasicAuthPrompt: Boolean,
@@ -24,14 +24,8 @@ final case class GlobalSettings(
     flsEngine: GlobalSettings.FlsEngine,
     settingsIndex: RorSettingsIndex,
     userIdCaseSensitivity: CaseSensitivity,
-    usersDefinitionDuplicateUsernamesValidationEnabled: Boolean,
-    // The users that manage all API keys. Other users manage only the API keys that they own.
-    apiKeyAdmins: Option[UserIdPatterns]
-) {
-
-  lazy val apiKeyManagementPolicy: ApiKeyManagementPolicy =
-    new ApiKeyManagementPolicy(apiKeyAdmins, userIdCaseSensitivity)
-}
+    usersDefinitionDuplicateUsernamesValidationEnabled: Boolean
+)
 
 object GlobalSettings {
 

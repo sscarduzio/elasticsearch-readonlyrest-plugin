@@ -18,15 +18,13 @@ package tech.beshu.ror.unit.acl.factory.decoders.definitions
 
 import eu.timepit.refined.types.string.NonEmptyString
 import org.scalatest.matchers.should.Matchers.*
-import tech.beshu.ror.accesscontrol.domain.User.UserIdPattern
-import tech.beshu.ror.accesscontrol.domain.{CaseSensitivity, IndexName, RorSettingsIndex, User, UserIdPatterns}
+import tech.beshu.ror.accesscontrol.domain.{CaseSensitivity, IndexName, RorSettingsIndex}
 import tech.beshu.ror.accesscontrol.factory.GlobalSettings
 import tech.beshu.ror.accesscontrol.factory.GlobalSettings.FlsEngine
 import tech.beshu.ror.accesscontrol.factory.RawRorSettingsBasedCoreFactory.CoreCreationError.GeneralReadonlyrestSettingsError
 import tech.beshu.ror.accesscontrol.factory.RawRorSettingsBasedCoreFactory.CoreCreationError.Reason.Message
 import tech.beshu.ror.accesscontrol.factory.decoders.GlobalStaticSettingsDecoder
 import tech.beshu.ror.accesscontrol.utils.{SyncDecoder, SyncDecoderCreator}
-import tech.beshu.ror.utils.uniquelist.UniqueNonEmptyList
 
 class GlobalSettingsTests extends BaseDecoderTest(GlobalSettingsTests.decoder) {
 
@@ -201,34 +199,6 @@ class GlobalSettingsTests extends BaseDecoderTest(GlobalSettingsTests.decoder) {
           assertDecodingSuccess(
             yaml = noCustomSettingsYaml,
             assertion = settings => settings.usersDefinitionDuplicateUsernamesValidationEnabled should be(true)
-          )
-        }
-      }
-    }
-    "'api_key_admins'" should {
-      "be decoded with success" when {
-        "a list of user ID patterns" in {
-          assertDecodingSuccess(
-            yaml = s"""
-                      | global_settings:
-                      |   api_key_admins: ["kibana", "fleet-*"]
-                     """.stripMargin,
-            assertion = settings => settings.apiKeyAdmins should be(Some(userIdPatterns("kibana", "fleet-*")))
-          )
-        }
-        "an empty list" in {
-          assertDecodingSuccess(
-            yaml = s"""
-                      | global_settings:
-                      |   api_key_admins: []
-                     """.stripMargin,
-            assertion = settings => settings.apiKeyAdmins should be(None)
-          )
-        }
-        "no defined" in {
-          assertDecodingSuccess(
-            yaml = noCustomSettingsYaml,
-            assertion = settings => settings.apiKeyAdmins should be(None)
           )
         }
       }
@@ -487,20 +457,6 @@ class GlobalSettingsTests extends BaseDecoderTest(GlobalSettingsTests.decoder) {
       )
     }
   }
-
-  "A global settings should be able to load 'api_key_admins' from the 'readonlyrest' section level" in {
-    assertDecodingSuccess(
-      yaml = s"""
-                | api_key_admins: ["kibana"]
-               """.stripMargin,
-      assertion = settings => settings.apiKeyAdmins should be(Some(userIdPatterns("kibana")))
-    )
-  }
-
-  private def userIdPatterns(patterns: String*) =
-    UserIdPatterns(
-      UniqueNonEmptyList.unsafeFrom(patterns.map(p => UserIdPattern(User.Id(NonEmptyString.unsafeFrom(p)))))
-    )
 
   private lazy val noCustomSettingsYaml =
     s"""

@@ -453,7 +453,8 @@ object EnabledAccessControlList {
 
     override val forbiddenRequestMessage: String = globalSettings.forbiddenRequestMessage
 
-    override val apiKeyManagementPolicy: ApiKeyManagementPolicy = globalSettings.apiKeyManagementPolicy
+    override val apiKeyManagementPolicy: ApiKeyManagementPolicy =
+      new ApiKeyManagementPolicy(globalSettings.userIdCaseSensitivity)
 
     val usedFlsEngineInFieldsRule: Option[GlobalSettings.FlsEngine] = {
       blocks

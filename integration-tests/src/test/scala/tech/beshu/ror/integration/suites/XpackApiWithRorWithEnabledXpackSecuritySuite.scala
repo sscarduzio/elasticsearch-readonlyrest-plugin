@@ -420,6 +420,18 @@ class XpackApiWithRorWithEnabledXpackSecuritySuite extends BaseXpackApiSuite {
         keyAdminXpackApiManager.invalidateApiKey(apiKey.id) should have statusCode 200
         apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 403
       }
+      "let a user with the unrestricted Kibana access see and invalidate the API keys of all users" excludeES (
+        allEs6x,
+        allEs7xBelowEs714x
+      ) in {
+        val unrestrictedXpackApiManager =
+          new XpackApiManager(basicAuthClient("unrestrictedkeyadmin", "test"), esVersionUsed)
+        val apiKey = createApiKey(cartmanXpackApiManager, "cartman-unrestricted-admin-key")
+
+        apiKeyIdsIn(unrestrictedXpackApiManager.getApiKeys()) should contain(apiKey.id)
+        unrestrictedXpackApiManager.invalidateApiKey(apiKey.id) should have statusCode 200
+        apiKeySearchManager(apiKey).search("api_key_group1_index") should have statusCode 403
+      }
       "let an admin query the API keys of all users" excludeES (allEs6x, allEs7xBelowEs715x) in {
         val apiKey = createApiKey(cartmanXpackApiManager, "cartman-admin-query-key")
 

@@ -506,8 +506,7 @@ class EnabledAccessControlListTests extends AnyWordSpec with MockFactory with In
           flsEngine = FlsEngine.default,
           settingsIndex = RorSettingsIndex(IndexName.Full(".readonlyrest")),
           userIdCaseSensitivity = CaseSensitivity.Enabled,
-          usersDefinitionDuplicateUsernamesValidationEnabled = true,
-          apiKeyAdmins = None
+          usersDefinitionDuplicateUsernamesValidationEnabled = true
         ),
         obfuscatedHeaders = Set.empty
       )

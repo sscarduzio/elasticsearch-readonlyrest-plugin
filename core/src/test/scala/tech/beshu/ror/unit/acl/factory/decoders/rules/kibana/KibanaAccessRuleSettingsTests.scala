@@ -131,7 +131,7 @@ class KibanaAccessRuleSettingsTests extends BaseRuleSettingsDecoderTest[KibanaAc
                    |
                    |""".stripMargin,
           assertion = rule => {
-            rule.settings.access should be(KibanaAccess.Unrestricted)
+            rule.settings.access should be(KibanaAccess.Unrestricted(explicit = true))
             rule.settings.rorIndex should be(RorSettingsIndex(IndexName.Full(".readonlyrest")))
           }
         )
@@ -149,7 +149,7 @@ class KibanaAccessRuleSettingsTests extends BaseRuleSettingsDecoderTest[KibanaAc
                    |
                    |""".stripMargin,
           assertion = rule => {
-            rule.settings.access should be(KibanaAccess.Unrestricted)
+            rule.settings.access should be(KibanaAccess.Unrestricted(explicit = true))
             rule.settings.rorIndex should be(RorSettingsIndex(IndexName.Full(".readonlyrest")))
           }
         )

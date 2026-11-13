@@ -60,8 +60,7 @@ object BenchmarkAclUtils {
           flsEngine = GlobalSettings.FlsEngine.ESWithLucene,
           settingsIndex = RorSettingsIndex(IndexName.Full(nes(".readonlyrest"))),
           userIdCaseSensitivity = CaseSensitivity.Enabled,
-          usersDefinitionDuplicateUsernamesValidationEnabled = false,
-          apiKeyAdmins = None
+          usersDefinitionDuplicateUsernamesValidationEnabled = false
         ),
         Set.empty
       )

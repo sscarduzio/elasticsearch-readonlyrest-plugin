@@ -41,8 +41,7 @@ class ImpersonationSettingsTests
           flsEngine = FlsEngine.ES,
           settingsIndex = RorSettingsIndex(fullIndexName(".readonlyrest")),
           userIdCaseSensitivity = CaseSensitivity.Enabled,
-          usersDefinitionDuplicateUsernamesValidationEnabled = true,
-          apiKeyAdmins = None
+          usersDefinitionDuplicateUsernamesValidationEnabled = true
         ),
         Definitions[ExternalAuthenticationService](Nil),
         Definitions[ProxyAuth](Nil),

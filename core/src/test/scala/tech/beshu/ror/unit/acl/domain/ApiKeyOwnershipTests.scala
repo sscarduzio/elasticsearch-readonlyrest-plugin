@@ -22,10 +22,8 @@ import org.scalatest.wordspec.AnyWordSpec
 import tech.beshu.ror.accesscontrol.blocks.metadata.BlockMetadata
 import tech.beshu.ror.accesscontrol.domain.*
 import tech.beshu.ror.accesscontrol.domain.LoggedUser.{DirectlyLoggedUser, ImpersonatedUser}
-import tech.beshu.ror.accesscontrol.domain.User.UserIdPattern
 import tech.beshu.ror.es.services.ApiKeyService.ApiKeyValidationResult
 import tech.beshu.ror.utils.TestsUtils.nes
-import tech.beshu.ror.utils.uniquelist.UniqueNonEmptyList
 
 import java.util as ju
 
@@ -137,78 +135,84 @@ class ApiKeyOwnershipTests extends AnyWordSpec {
 
   "ApiKeyManagementPolicy" when {
     "it finds the caller" should {
-      "give an admin for a user on the admin list" in {
-        policy(admins = List("kibana", "fleet-*"))
-          .callerFrom(blockMetadataOf(DirectlyLoggedUser(userId("fleet-server")))) should be(
-          ApiKeyCaller.Admin
-        )
+      "give an admin" when {
+        "the block sets the Kibana access admin" in {
+          policy().callerFrom(withKibanaAccess(KibanaAccess.Admin)) should be(ApiKeyCaller.Admin)
+        }
+        "the block sets the Kibana access unrestricted" in {
+          policy().callerFrom(withKibanaAccess(KibanaAccess.Unrestricted(explicit = true))) should be(
+            ApiKeyCaller.Admin
+          )
+        }
       }
-      "give a regular user for a user who is not on the admin list" in {
-        policy(admins = List("kibana")).callerFrom(blockMetadataOf(DirectlyLoggedUser(userId("alice")))) should be(
-          ApiKeyCaller.Regular(userId("alice"))
-        )
+      "give a regular user" when {
+        "the block sets a Kibana access other than admin and unrestricted" in {
+          List(KibanaAccess.RO, KibanaAccess.ROStrict, KibanaAccess.RW, KibanaAccess.ApiOnly).foreach { access =>
+            policy().callerFrom(withKibanaAccess(access)) should be(ApiKeyCaller.Regular(userId("alice")))
+          }
+        }
+        "the block sets no Kibana access, so the Kibana policy has the default unrestricted access" in {
+          policy().callerFrom(blockMetadataOf(DirectlyLoggedUser(userId("alice")))) should be(
+            ApiKeyCaller.Regular(userId("alice"))
+          )
+          val onlyKibanaIndex =
+            blockMetadataOf(DirectlyLoggedUser(userId("alice"))).withKibanaIndex(KibanaIndexName.default)
+          onlyKibanaIndex.kibanaPolicy.map(_.access) should be(Some(KibanaAccess.Unrestricted(explicit = false)))
+          policy().callerFrom(onlyKibanaIndex) should be(ApiKeyCaller.Regular(userId("alice")))
+        }
       }
-      "give a regular user when the admin list is empty" in {
-        policy(admins = Nil).callerFrom(blockMetadataOf(DirectlyLoggedUser(userId("kibana")))) should be(
-          ApiKeyCaller.Regular(userId("kibana"))
-        )
-      }
-      "compare the admin IDs with the user ID case sensitivity" in {
-        val loggedUser = blockMetadataOf(DirectlyLoggedUser(userId("KIBANA")))
-        policy(admins = List("kibana")).callerFrom(loggedUser) should be(ApiKeyCaller.Regular(userId("KIBANA")))
-        policy(admins = List("kibana"), CaseSensitivity.Disabled).callerFrom(loggedUser) should be(ApiKeyCaller.Admin)
-      }
-      "give an anonymous caller when no user is logged" in {
-        policy(admins = List("*")).callerFrom(BlockMetadata.empty) should be(ApiKeyCaller.Anonymous)
+      "give an anonymous caller when no user is logged, also with the Kibana access admin" in {
+        policy().callerFrom(BlockMetadata.empty) should be(ApiKeyCaller.Anonymous)
+        policy().callerFrom(BlockMetadata.empty.withKibanaAccess(KibanaAccess.Admin)) should be(ApiKeyCaller.Anonymous)
       }
     }
     "it checks who can manage an API key" should {
       "let an admin manage each API key, also one with no owner" in {
-        policy(Nil).mayManage(ApiKeyCaller.Admin, Some(userId("alice"))) should be(true)
-        policy(Nil).mayManage(ApiKeyCaller.Admin, None) should be(true)
+        policy().mayManage(ApiKeyCaller.Admin, Some(userId("alice"))) should be(true)
+        policy().mayManage(ApiKeyCaller.Admin, None) should be(true)
       }
       "let a user manage only own API keys" in {
-        policy(Nil).mayManage(ApiKeyCaller.Regular(userId("alice")), Some(userId("alice"))) should be(true)
-        policy(Nil).mayManage(ApiKeyCaller.Regular(userId("alice")), Some(userId("bob"))) should be(false)
-        policy(Nil).mayManage(ApiKeyCaller.Regular(userId("alice")), None) should be(false)
+        policy().mayManage(ApiKeyCaller.Regular(userId("alice")), Some(userId("alice"))) should be(true)
+        policy().mayManage(ApiKeyCaller.Regular(userId("alice")), Some(userId("bob"))) should be(false)
+        policy().mayManage(ApiKeyCaller.Regular(userId("alice")), None) should be(false)
       }
       "compare the owner with the user ID case sensitivity" in {
-        policy(Nil).mayManage(ApiKeyCaller.Regular(userId("ALICE")), Some(userId("alice"))) should be(false)
-        policy(Nil, CaseSensitivity.Disabled)
+        policy().mayManage(ApiKeyCaller.Regular(userId("ALICE")), Some(userId("alice"))) should be(false)
+        policy(CaseSensitivity.Disabled)
           .mayManage(ApiKeyCaller.Regular(userId("ALICE")), Some(userId("alice"))) should be(
           true
         )
       }
       "not let an anonymous caller manage an API key" in {
-        policy(Nil).mayManage(ApiKeyCaller.Anonymous, Some(userId("alice"))) should be(false)
-        policy(Nil).mayManage(ApiKeyCaller.Anonymous, None) should be(false)
+        policy().mayManage(ApiKeyCaller.Anonymous, Some(userId("alice"))) should be(false)
+        policy().mayManage(ApiKeyCaller.Anonymous, None) should be(false)
       }
     }
     "it finds the owner of a new API key" should {
       "give the user who logged in directly" in {
-        policy(Nil).ownerOfNewKey(blockMetadataOf(DirectlyLoggedUser(userId("alice")))) should be(
+        policy().ownerOfNewKey(blockMetadataOf(DirectlyLoggedUser(userId("alice")))) should be(
           Right(Some(userId("alice")))
         )
       }
       "give no owner when no user is logged" in {
-        policy(Nil).ownerOfNewKey(BlockMetadata.empty) should be(Right(None))
+        policy().ownerOfNewKey(BlockMetadata.empty) should be(Right(None))
       }
       "deny an impersonated user" in {
-        policy(Nil)
+        policy()
           .ownerOfNewKey(blockMetadataOf(ImpersonatedUser(userId("alice"), userId("admin")))) shouldBe a[Left[?, ?]]
       }
       "deny a user who an API key authenticated" in {
         val metadata = blockMetadataOf(DirectlyLoggedUser(userId("alice"))).withApiKey(ApiKeyId(nes("key-1")))
-        policy(Nil).ownerOfNewKey(metadata) shouldBe a[Left[?, ?]]
+        policy().ownerOfNewKey(metadata) shouldBe a[Left[?, ?]]
       }
     }
   }
 
-  private def policy(admins: List[String], caseSensitivity: CaseSensitivity = CaseSensitivity.Enabled) =
-    new ApiKeyManagementPolicy(
-      UniqueNonEmptyList.from(admins.map(admin => UserIdPattern(userId(admin)))).map(UserIdPatterns.apply),
-      caseSensitivity
-    )
+  private def policy(caseSensitivity: CaseSensitivity = CaseSensitivity.Enabled) =
+    new ApiKeyManagementPolicy(caseSensitivity)
+
+  private def withKibanaAccess(access: KibanaAccess): BlockMetadata =
+    blockMetadataOf(DirectlyLoggedUser(userId("alice"))).withKibanaAccess(access)
 
   private def blockMetadataOf(loggedUser: LoggedUser): BlockMetadata = BlockMetadata.empty.withLoggedUser(loggedUser)
 

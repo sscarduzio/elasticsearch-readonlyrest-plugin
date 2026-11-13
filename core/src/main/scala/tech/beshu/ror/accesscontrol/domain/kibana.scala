@@ -80,7 +80,8 @@ object KibanaAccess {
   case object ROStrict extends KibanaAccess
   case object ApiOnly extends KibanaAccess
   case object Admin extends KibanaAccess
-  case object Unrestricted extends KibanaAccess
+  // `explicit` is false for the default access of a block without a `kibana` or `kibana_access` rule
+  final case class Unrestricted(explicit: Boolean) extends KibanaAccess
 
   implicit val eqKibanaAccess: Eq[KibanaAccess] = Eq.fromUniversalEquals
 }

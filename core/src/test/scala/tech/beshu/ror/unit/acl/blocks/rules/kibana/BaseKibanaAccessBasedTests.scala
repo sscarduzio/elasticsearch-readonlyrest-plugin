@@ -52,7 +52,7 @@ abstract class BaseKibanaAccessBasedTests[RULE <: Rule: RuleName, SETTINGS]
         roActionPatternsMatcher.patterns ++
         clusterActionPatternsMatcher.patterns
       anyActions.map(Action.apply).foreach { action =>
-        assertMatchRuleUsingIndicesRequest(settingsOf(Unrestricted), action)()
+        assertMatchRuleUsingIndicesRequest(settingsOf(Unrestricted(explicit = true)), action)()
       }
     }
     "RO action is passed" in {

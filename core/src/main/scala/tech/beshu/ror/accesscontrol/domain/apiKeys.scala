@@ -21,7 +21,6 @@ import eu.timepit.refined.types.string.NonEmptyString
 import io.circe.parser
 import tech.beshu.ror.accesscontrol.blocks.metadata.BlockMetadata
 import tech.beshu.ror.accesscontrol.domain.LoggedUser.{DirectlyLoggedUser, ImpersonatedUser}
-import tech.beshu.ror.accesscontrol.matchers.GenericPatternMatcher
 
 import java.util as ju
 
@@ -99,20 +98,25 @@ object ApiKeyCaller {
 }
 
 // ES sees each caller as the same internal user. Thus ROR does the owner checks of the API key actions.
-final class ApiKeyManagementPolicy(admins: Option[UserIdPatterns], val userIdCaseSensitivity: CaseSensitivity) {
+// A logged user manages all API keys when the matched block sets the Kibana access `admin` or `unrestricted` with a
+// `kibana` or `kibana_access` rule. The default Kibana access of a block without such a rule does not count.
+final class ApiKeyManagementPolicy(val userIdCaseSensitivity: CaseSensitivity) {
 
   private implicit val caseSensitivity: CaseSensitivity = userIdCaseSensitivity
 
-  private val adminsMatcher = admins.map(patterns => new GenericPatternMatcher(patterns.patterns.toList))
-
   def callerFrom(blockMetadata: BlockMetadata): ApiKeyCaller =
     blockMetadata.loggedUser.map(_.id) match {
-      case Some(id) if isAdmin(id) => ApiKeyCaller.Admin
-      case Some(id)                => ApiKeyCaller.Regular(id)
-      case None                    => ApiKeyCaller.Anonymous
+      case Some(_) if managesAllApiKeys(blockMetadata.kibanaPolicy.map(_.access)) => ApiKeyCaller.Admin
+      case Some(id)                                                               => ApiKeyCaller.Regular(id)
+      case None                                                                   => ApiKeyCaller.Anonymous
     }
 
-  def isAdmin(id: User.Id): Boolean = adminsMatcher.exists(_.`match`(id))
+  private def managesAllApiKeys(kibanaAccess: Option[KibanaAccess]) = kibanaAccess match {
+    case Some(KibanaAccess.Admin | KibanaAccess.Unrestricted(true))                             => true
+    case Some(KibanaAccess.Unrestricted(false))                                                 => false
+    case Some(KibanaAccess.RO | KibanaAccess.ROStrict | KibanaAccess.RW | KibanaAccess.ApiOnly) => false
+    case None                                                                                   => false
+  }
 
   def mayManage(caller: ApiKeyCaller, keyOwner: Option[User.Id]): Boolean = caller match {
     case ApiKeyCaller.Admin       => true
@@ -136,8 +140,4 @@ final class ApiKeyManagementPolicy(admins: Option[UserIdPatterns], val userIdCas
         Right(None)
     }
 
-}
-
-object ApiKeyManagementPolicy {
-  val noAdmins: ApiKeyManagementPolicy = new ApiKeyManagementPolicy(None, CaseSensitivity.Enabled)
 }
