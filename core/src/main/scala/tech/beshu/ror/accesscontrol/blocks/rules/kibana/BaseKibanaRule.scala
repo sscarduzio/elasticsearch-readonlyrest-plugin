@@ -51,12 +51,35 @@ abstract class BaseKibanaRule(val settings: Settings)
     isUserMetadataRequest ||
     isDevNullKibanaRelated ||
     isRoAction ||
-    isClusterAction ||
+    isAllowedClusterAction ||
     emptyIndicesMatch ||
     isKibanaSimpleData ||
     isRoNonStrictCase ||
     isAdminAccessEligible ||
     isKibanaIndexRequest
+  }
+
+  // The cluster actions have the API key actions. A read-only access level lets the user see API keys, but not create,
+  // change or revoke them.
+  private lazy val isAllowedClusterAction = {
+    isClusterAction && (apiKeysCanBeModified || !isApiKeyChangeAction)
+  }
+
+  private lazy val apiKeysCanBeModified = ProcessingContext.create { (bc, _) =>
+    val result = settings.access match {
+      case RO | ROStrict                          => false
+      case RW | Admin | ApiOnly | Unrestricted(_) => true
+    }
+    given BlockContext = bc
+    logger.debug(s"Can API keys be modified? ${result.show}")
+    result
+  }
+
+  private lazy val isApiKeyChangeAction = ProcessingContext.create { (bc, _) =>
+    val result = apiKeyChangeActionPatternsMatcher.`match`(bc.requestContext.action)
+    given BlockContext = bc
+    logger.debug(s"Is API key change action? ${result.show}")
+    result
   }
 
   private lazy val isUnrestrictedAccessConfigured = ProcessingContext.create { (bc, _) =>

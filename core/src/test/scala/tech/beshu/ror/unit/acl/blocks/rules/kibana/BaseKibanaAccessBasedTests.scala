@@ -31,7 +31,7 @@ import tech.beshu.ror.accesscontrol.blocks.rules.kibana.KibanaActionMatchers.*
 import tech.beshu.ror.accesscontrol.blocks.{Block, BlockContext, BlockContextUpdater}
 import tech.beshu.ror.accesscontrol.domain.*
 import tech.beshu.ror.accesscontrol.domain.ClusterIndexName.Local
-import tech.beshu.ror.accesscontrol.domain.KibanaAccess.{RO, ROStrict, RW, Unrestricted}
+import tech.beshu.ror.accesscontrol.domain.KibanaAccess.{Admin, RO, ROStrict, RW, Unrestricted}
 import tech.beshu.ror.mocks.{MockRequestContext, MockRestRequest}
 import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.TestsUtils.*
@@ -67,6 +67,22 @@ abstract class BaseKibanaAccessBasedTests[RULE <: Rule: RuleName, SETTINGS]
         assertMatchRuleUsingIndicesRequest(settingsOf(RO), action)()
         assertMatchRuleUsingIndicesRequest(settingsOf(RW), action)()
       }
+    }
+    "API key change action is passed only when the access is not read-only" in {
+      apiKeyChangeActionPatternsMatcher.patterns.map(Action.apply).foreach { action =>
+        assertNotMatchRuleUsingIndicesRequest(settingsOf(ROStrict), action, requestedIndices = Set.empty)
+        assertNotMatchRuleUsingIndicesRequest(settingsOf(RO), action, requestedIndices = Set.empty)
+        assertMatchRuleUsingIndicesRequest(settingsOf(RW), action)()
+        assertMatchRuleUsingIndicesRequest(settingsOf(Admin), action)()
+      }
+    }
+    "API key read action is passed when the access is read-only" in {
+      Set("cluster:admin/xpack/security/api_key/get", "cluster:admin/xpack/security/api_key/query")
+        .map(Action.apply)
+        .foreach { action =>
+          assertMatchRuleUsingIndicesRequest(settingsOf(ROStrict), action)()
+          assertMatchRuleUsingIndicesRequest(settingsOf(RO), action)()
+        }
     }
     "RW action is passed" in {
       rwActionPatternsMatcher.patterns.map(Action.apply).foreach { action =>

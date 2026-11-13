@@ -78,6 +78,20 @@ object KibanaActionMatchers {
     ).map(Action.apply)
   }
 
+  // The actions that create, change or revoke an API key. The read-only access levels deny them.
+  val apiKeyChangeActionPatternsMatcher: PatternsMatcher[Action] = PatternsMatcher.create {
+    Set(
+      "cluster:admin/xpack/security/api_key/create",
+      "cluster:admin/xpack/security/api_key/grant",
+      "cluster:admin/xpack/security/api_key/update",
+      "cluster:admin/xpack/security/api_key/bulk_update",
+      "cluster:admin/xpack/security/api_key/invalidate",
+      "cluster:admin/xpack/security/api_key/clone",
+      "cluster:admin/xpack/security/cross_cluster/api_key/create",
+      "cluster:admin/xpack/security/cross_cluster/api_key/update"
+    ).map(Action.apply)
+  }
+
   val adminActionPatternsMatcher: PatternsMatcher[Action] = PatternsMatcher.create {
     RorAction.adminActions ++
       Set(
