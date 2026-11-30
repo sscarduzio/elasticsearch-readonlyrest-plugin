@@ -345,7 +345,8 @@ jobs:
           DOCKER_REGISTRY_USER: ${{ secrets.DOCKER_HUB_USER }}
           DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_HUB_RO_TOKEN }}
         run: |
-          ci/configure-docker.sh ci/run-pipeline.sh
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
       - name: Publish test results
         if: failure()
         uses: ./.github/actions/publish-test-results
@@ -406,7 +407,8 @@ jobs:
           DOCKER_REGISTRY_USER: ${{ secrets.DOCKER_HUB_USER }}
           DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_HUB_RO_TOKEN }}
         run: |
-          ci/configure-docker.sh ci/run-pipeline.sh
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
       - name: Publish test results
         # always(): green-run XMLs feed suite-timings.json regeneration (duration-balanced sharding)
         if: always()
@@ -561,7 +563,8 @@ jobs:
           set -e
           E2E_ELK_VERSIONS=$(jq -r '[.[]] | join(" ")' <<<"$ELK_VERSION_BY_MODULE")
           export E2E_ELK_VERSIONS
-          ci/configure-docker.sh ci/run-pipeline.sh
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
 
 
       - name: Host telemetry report
@@ -604,7 +607,8 @@ jobs:
           GHCR_TOKEN: ${{ secrets.ROR_GH_TOKEN }}
         run: |
           set -e
-          ci/configure-docker.sh ci/run-pipeline.sh
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
 
 
       - name: Host telemetry report
@@ -663,7 +667,8 @@ jobs:
            # The e2e repo pins yarn in "packageManager". Corepack reads and uses that.
           corepack enable
           echo "[E2E_TESTS] executing ROR_TASK = $ROR_TASK for module $E2E_ES_MODULE"
-          ci/configure-docker.sh ci/run-pipeline.sh
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
       # The e2e repo writes the per-spec table only when the suite ran, on a pass and on a failure.
       - name: Put the E2E summary on the run summary page
         if: always()

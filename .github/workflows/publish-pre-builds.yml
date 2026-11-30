@@ -100,5 +100,6 @@ jobs:
           set -e
 
           echo ">>> Publishing pre-build docker images for: $BUILD_ROR_ES_VERSIONS"
-          ci/configure-docker.sh ci/run-pipeline.sh
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
 

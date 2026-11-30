@@ -5,16 +5,14 @@
 # It does two things: it points Docker at a pull-through cache, and it authenticates.
 #
 # HOW TO USE IT
-# A CI job runs its command through the script. The script configures Docker, runs the command, and
-# then logs out of Docker Hub and ghcr.io, also when the command fails or the job is cancelled. A
-# self-hosted runner keeps ~/.docker/config.json, so a login that stays there is readable by later jobs.
-# The script exits with the status of the command.
-#
-#   ci/configure-docker.sh ci/run-pipeline.sh
-#
-# A script that needs the configuration in its own shell sources the file instead. It must log out itself.
+# Source the script, then run the command through with_configured_docker. The function configures
+# Docker in a subshell, runs the command there, and logs out of Docker Hub and ghcr.io when the
+# subshell ends, also when the command fails or the job is cancelled. A self-hosted runner keeps
+# ~/.docker/config.json, so a login that stays there is readable by later jobs. The function returns
+# the status of the command. A command can also be a shell function of the caller.
 #
 #   source ci/configure-docker.sh
+#   with_configured_docker ci/run-pipeline.sh
 #
 # ---------------------------------------------------------------------------------------------
 # PART 1: THE MIRROR
@@ -70,8 +68,8 @@
 # use them, it stops the job. An expired token thus fails at once, in the job that owns it. It
 # does not become a rate-limit failure in a different job one hour later.
 #
-# To stop the job, the script exits the caller shell. It does not depend on `set -e` in the step,
-# because a step without errexit would ignore the status and continue with anonymous pulls.
+# A failed configuration returns 1 and does not run the command, so the command never pulls
+# anonymously, also in a step without errexit.
 #
 # DOCKER_AUTH_REQUIRED applies to one case only: the job supplied no credentials at all.
 #   unset (default)  The script reads the event. A pull request from a fork continues, and its
@@ -275,45 +273,28 @@ _ror_docker_configure() {
   _ror_docker_auth
 }
 
-# The script is sourced, so `return` gives the status to the caller shell. That stops the step
-# under `set -e`, which the GitHub Actions bash shell sets. It does not stop a caller without
-# errexit, which would go on to pull anonymously, so exit also. An interactive shell is the one
-# exception, where exit would close the terminal.
+_ror_docker_logout() {
+  docker logout >/dev/null 2>&1 || true
+  docker logout ghcr.io >/dev/null 2>&1 || true
+}
 
-# Run mode: configure, run the command, log out on exit.
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+# Runs "$@" with Docker configured, then logs out. The subshell keeps the credentials and the traps
+# out of the caller shell. The configuration logs go to stderr, so a caller can read the stdout of the
+# command alone.
+with_configured_docker() {
   if [ "$#" -eq 0 ]; then
-    echo "Usage: $0 <command> [arguments...]" >&2
-    exit 2
+    echo "Usage: with_configured_docker <command> [arguments...]" >&2
+    return 2
   fi
-  _ror_docker_logout() {
-    docker logout >/dev/null 2>&1 || true
-    docker logout ghcr.io >/dev/null 2>&1 || true
-  }
-  # The trace of the login command would put the token in the log.
-  set +x
-  trap _ror_docker_logout EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  # A failed login also exits through the EXIT trap, so the script logs out of a partial login too.
-  _ror_docker_configure || exit 1
-  "$@"
-  exit $?
-fi
-
-# Stop the trace of commands while this file runs. Some callers set the xtrace option. The trace of
-# the login command would then put the token in the log.
-_ror_docker_auth_xtrace=0
-case $- in *x*) _ror_docker_auth_xtrace=1; set +x ;; esac
-
-if ! _ror_docker_configure; then
-  case $- in
-    *i*) return 1 ;;
-    *)   exit 1 ;;
-  esac
-fi
-
-if [ "$_ror_docker_auth_xtrace" = 1 ]; then set -x; fi
-# `unset` gives this file the status 0. Do not end the file with a test. A test gives the status 1
-# when the trace was off, and a caller with `set -e` then stops.
-unset _ror_docker_auth_xtrace
+  (
+    # The trace of the login command would put the token in the log. The command gets the trace back.
+    local xtrace=false
+    case $- in *x*) xtrace=true; set +x ;; esac
+    trap _ror_docker_logout EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    _ror_docker_configure >&2 || exit 1
+    if [ "$xtrace" = true ]; then set -x; fi
+    "$@"
+  )
+}

@@ -122,8 +122,7 @@ select_image() {
 }
 
 build() {
-  local full_rebuild=false arg commit_img digest log
-  local -a build_args
+  local full_rebuild=false arg commit_img
   for arg in "$@"; do
     case "$arg" in
       --full-rebuild) full_rebuild=true ;;
@@ -133,9 +132,14 @@ build() {
   commit_img=$(commit_tag)
 
   # shellcheck source=ci/configure-docker.sh
-  source ci/configure-docker.sh >&2
-  # A self-hosted runner keeps ~/.docker/config.json, so log out when the script ends.
-  trap 'docker logout >/dev/null 2>&1 || true' EXIT
+  source ci/configure-docker.sh
+  with_configured_docker build_and_push "$commit_img" "$full_rebuild"
+}
+
+# Prints the digest of the commit image. Runs inside with_configured_docker.
+build_and_push() {
+  local commit_img=$1 full_rebuild=$2 digest log
+  local -a build_args
 
   digest=$(registry_digest "$commit_img") || { ci_log "Docker Hub cannot say whether $commit_img exists."; return 1; }
   if [ -z "$digest" ] || [ "$full_rebuild" = true ]; then

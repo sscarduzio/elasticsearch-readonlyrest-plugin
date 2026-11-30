@@ -578,10 +578,11 @@ degrade instead of failing.
 Every job that pulls or pushes a Docker Hub or ghcr.io image runs its command through one script, and no other:
 
 ```bash
-ci/configure-docker.sh ci/run-pipeline.sh
+source ci/configure-docker.sh
+with_configured_docker ci/run-pipeline.sh
 ```
 
-The script configures Docker, runs the command, and then logs out of Docker Hub and ghcr.io.
+`with_configured_docker` configures Docker, runs the command, and then logs out of Docker Hub and ghcr.io.
 It logs out also when the command fails or the job is cancelled. A self-hosted runner keeps `~/.docker/config.json`,
 so a login that stays there is readable by later jobs on the same runner.
 
