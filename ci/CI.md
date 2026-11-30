@@ -575,11 +575,16 @@ degrade instead of failing.
 
 ### Docker authentication
 
-Every job that pulls or pushes a Docker Hub image uses one command, and no other:
+Every job that pulls or pushes a Docker Hub or ghcr.io image runs its command through one script, and no other:
 
 ```bash
 source ci/configure-docker.sh
+with_configured_docker ci/run-pipeline.sh
 ```
+
+`with_configured_docker` configures Docker, runs the command, and then logs out of Docker Hub and ghcr.io.
+It logs out also when the command fails or the job is cancelled. A self-hosted runner keeps `~/.docker/config.json`,
+so a login that stays there is readable by later jobs on the same runner.
 
 The script reads one pair of variables, `DOCKER_REGISTRY_USER` / `DOCKER_REGISTRY_PASSWORD`, and
 the job supplies it: a job that pushes maps `DOCKER_HUB_RW_TOKEN` into it, a job that only pulls

@@ -5,9 +5,14 @@
 # It does two things: it points Docker at a pull-through cache, and it authenticates.
 #
 # HOW TO USE IT
-# Source the script. Do not run it. The caller shell needs the variables that the script exports.
+# Source the script, then run the command through with_configured_docker. The function configures
+# Docker in a subshell, runs the command there, and logs out of Docker Hub and ghcr.io when the
+# subshell ends, also when the command fails or the job is cancelled. A self-hosted runner keeps
+# ~/.docker/config.json, so a login that stays there is readable by later jobs. The function returns
+# the status of the command. A command can also be a shell function of the caller.
 #
 #   source ci/configure-docker.sh
+#   with_configured_docker ci/run-pipeline.sh
 #
 # ---------------------------------------------------------------------------------------------
 # PART 1: THE MIRROR
@@ -55,14 +60,16 @@
 #
 # The job supplies one pair of credentials:
 #   DOCKER_REGISTRY_USER / DOCKER_REGISTRY_PASSWORD
+# and optionally a GHCR token when it pulls or pushes ghcr.io images:
+#   GHCR_TOKEN (with optional GHCR_USER, default x-access-token)
 #
 # FAILURE
 # The script never falls back to anonymous pulls when the job supplied credentials. If it cannot
 # use them, it stops the job. An expired token thus fails at once, in the job that owns it. It
 # does not become a rate-limit failure in a different job one hour later.
 #
-# To stop the job, the script exits the caller shell. It does not depend on `set -e` in the step,
-# because a step without errexit would ignore the status and continue with anonymous pulls.
+# A failed configuration returns 1 and does not run the command, so the command never pulls
+# anonymously, also in a step without errexit.
 #
 # DOCKER_AUTH_REQUIRED applies to one case only: the job supplied no credentials at all.
 #   unset (default)  The script reads the event. A pull request from a fork continues, and its
@@ -178,7 +185,7 @@ _ror_docker_auth_failed() {
 }
 
 _ror_docker_auth() {
-  local user token auth
+  local user token auth ghcr_user ghcr_token ghcr_auth auths_json
 
   if ! _ror_docker_auth_isset "${DOCKER_REGISTRY_USER:-}" ||
      ! _ror_docker_auth_isset "${DOCKER_REGISTRY_PASSWORD:-}"; then
@@ -187,6 +194,8 @@ _ror_docker_auth() {
   fi
   user=$DOCKER_REGISTRY_USER
   token=$DOCKER_REGISTRY_PASSWORD
+  ghcr_user=${GHCR_USER:-x-access-token}
+  ghcr_token=${GHCR_TOKEN:-}
 
   # Set DOCKER_AUTH_CONFIG here only. When the script finds no credentials, the variable must stay
   # unset, and it must not become empty. testcontainers reads the value as JSON if the value is not
@@ -195,7 +204,12 @@ _ror_docker_auth() {
   # `base64 -w0` gives one line, but -w is GNU only, and the BSD base64 of macOS refuses it. This
   # file also runs by hand, on a developer machine, so `tr` removes the line breaks instead.
   auth=$(printf '%s:%s' "$user" "$token" | base64 | tr -d '\n')
-  export DOCKER_AUTH_CONFIG="{\"auths\":{\"https://index.docker.io/v1/\":{\"auth\":\"$auth\"}}}"
+  auths_json="\"https://index.docker.io/v1/\":{\"auth\":\"$auth\"}"
+  if _ror_docker_auth_isset "$ghcr_token"; then
+    ghcr_auth=$(printf '%s:%s' "$ghcr_user" "$ghcr_token" | base64 | tr -d '\n')
+    auths_json="$auths_json,\"ghcr.io\":{\"auth\":\"$ghcr_auth\"}"
+  fi
+  export DOCKER_AUTH_CONFIG="{\"auths\":{$auths_json}}"
 
   # Hide the value from the log first, because it contains base64(user:token). Mask before anything
   # can print it, and thus before the login below.
@@ -204,6 +218,9 @@ _ror_docker_auth() {
   # stands, so the shell that sourced the file is authenticated.
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
     echo "::add-mask::$auth"
+    if _ror_docker_auth_isset "$ghcr_token"; then
+      echo "::add-mask::$ghcr_auth"
+    fi
     echo "::add-mask::$DOCKER_AUTH_CONFIG"
   fi
 
@@ -220,6 +237,13 @@ _ror_docker_auth() {
     return $?
   fi
 
+  if _ror_docker_auth_isset "$ghcr_token"; then
+    if ! printf '%s' "$ghcr_token" | docker login ghcr.io -u "$ghcr_user" --password-stdin >/dev/null; then
+      _ror_docker_auth_failed "the ghcr.io login failed for the user '$ghcr_user'"
+      return $?
+    fi
+  fi
+
   # Give the value to the later steps of the job, and only now. A step is its own process, so the
   # export above dies with the step that sourced this file. A job that sources the file in a step of
   # its own therefore needs this write, or testcontainers in a later step reads no value and pulls
@@ -234,7 +258,11 @@ _ror_docker_auth() {
     echo "DOCKER_AUTH_CONFIG=$DOCKER_AUTH_CONFIG" >> "$GITHUB_ENV"
   fi
 
-  ci_log "Docker authentication is ON. User '$user'. The docker CLI and testcontainers use them."
+  if _ror_docker_auth_isset "$ghcr_token"; then
+    ci_log "Docker authentication is ON. Docker Hub user '$user' and ghcr.io user '$ghcr_user'. The docker CLI and testcontainers use them."
+  else
+    ci_log "Docker authentication is ON. User '$user'. The docker CLI and testcontainers use them."
+  fi
   return 0
 }
 
@@ -245,24 +273,28 @@ _ror_docker_configure() {
   _ror_docker_auth
 }
 
-# The script is sourced, so `return` gives the status to the caller shell. That stops the step
-# under `set -e`, which the GitHub Actions bash shell sets. It does not stop a caller without
-# errexit, which would go on to pull anonymously, so exit also. An interactive shell is the one
-# exception, where exit would close the terminal.
+_ror_docker_logout() {
+  docker logout >/dev/null 2>&1 || true
+  docker logout ghcr.io >/dev/null 2>&1 || true
+}
 
-# Stop the trace of commands while this file runs. Some callers set the xtrace option. The trace of
-# the login command would then put the token in the log.
-_ror_docker_auth_xtrace=0
-case $- in *x*) _ror_docker_auth_xtrace=1; set +x ;; esac
-
-if ! _ror_docker_configure; then
-  case $- in
-    *i*) return 1 ;;
-    *)   exit 1 ;;
-  esac
-fi
-
-if [ "$_ror_docker_auth_xtrace" = 1 ]; then set -x; fi
-# `unset` gives this file the status 0. Do not end the file with a test. A test gives the status 1
-# when the trace was off, and a caller with `set -e` then stops.
-unset _ror_docker_auth_xtrace
+# Runs "$@" with Docker configured, then logs out. The subshell keeps the credentials and the traps
+# out of the caller shell. The configuration logs go to stderr, so a caller can read the stdout of the
+# command alone.
+with_configured_docker() {
+  if [ "$#" -eq 0 ]; then
+    echo "Usage: with_configured_docker <command> [arguments...]" >&2
+    return 2
+  fi
+  (
+    # The trace of the login command would put the token in the log. The command gets the trace back.
+    local xtrace=false
+    case $- in *x*) xtrace=true; set +x ;; esac
+    trap _ror_docker_logout EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    _ror_docker_configure >&2 || exit 1
+    if [ "$xtrace" = true ]; then set -x; fi
+    "$@"
+  )
+}

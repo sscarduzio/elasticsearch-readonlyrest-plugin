@@ -94,17 +94,12 @@ jobs:
           FORCE_REBUILD: ${{ inputs.force_rebuild }}
           ROR_CUSTOM_DOCKER_PLATFORMS: ${{ inputs.custom_platforms }}
           DOCKER_REGISTRY_USER: ${{ secrets.DOCKER_HUB_USER }}
-          DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_HUB_RW_TOKEN }}
+          DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_HUB_RO_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.ROR_GH_TOKEN }}
         run: |
           set -e
 
-          source ci/configure-docker.sh
-
           echo ">>> Publishing pre-build docker images for: $BUILD_ROR_ES_VERSIONS"
-          ci/run-pipeline.sh
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
 
-      # configure-docker.sh logs in with the Docker Hub RW token. On a self-hosted runner it would stay
-      # in ~/.docker/config.json, where every later job on the box can read it.
-      - name: Log out of Docker Hub
-        if: always()
-        run: docker logout || true
