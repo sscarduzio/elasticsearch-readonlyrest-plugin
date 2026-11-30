@@ -9,6 +9,8 @@
 #
 #   source ci/configure-docker.sh
 #
+# A CI job does not source it directly. It uses ci/with-configured-docker.sh, which also logs out after the command.
+#
 # ---------------------------------------------------------------------------------------------
 # PART 1: THE MIRROR
 #

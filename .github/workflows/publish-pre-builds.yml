@@ -99,15 +99,6 @@ jobs:
         run: |
           set -e
 
-          source ci/configure-docker.sh
-
           echo ">>> Publishing pre-build docker images for: $BUILD_ROR_ES_VERSIONS"
-          ci/run-pipeline.sh
+          ci/with-configured-docker.sh ci/run-pipeline.sh
 
-      # configure-docker.sh logs in to Docker Hub and ghcr.io. On a self-hosted runner the tokens
-      # would stay in ~/.docker/config.json, where every later job on the box can read them.
-      - name: Log out of Docker registries
-        if: always()
-        run: |
-          docker logout || true
-          docker logout ghcr.io || true

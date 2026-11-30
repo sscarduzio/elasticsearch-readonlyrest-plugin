@@ -269,7 +269,12 @@ reap_ci_job_containers() {
   [ -n "$ids" ] && docker rm -f $ids 2>/dev/null || true
 }
 
-ES_DEV_IMAGE_REPO="ghcr.io/beshu-tech/elasticsearch-readonlyrest-dev"
+# The repository of the ROR ES pre-build image. Its namespace comes from gradle.properties, as in the gradle build.
+es_dev_image_repo() {
+  local namespace
+  namespace=$(gradle_property preBuildDockerImageNamespace) || return 1
+  printf '%s/elasticsearch-readonlyrest-dev\n' "$namespace"
+}
 
 # Copies a registry image manifest to a new tag without pulling/rebuilding (multi-platform safe).
 retag_dev_image() {
@@ -280,6 +285,8 @@ retag_dev_image() {
 
   local SOURCE_TAG=$1
   local TARGET_TAG=$2
+  local ES_DEV_IMAGE_REPO
+  ES_DEV_IMAGE_REPO=$(es_dev_image_repo) || return 1
   ci_log "Tagging ${ES_DEV_IMAGE_REPO}:${SOURCE_TAG} as ${ES_DEV_IMAGE_REPO}:${TARGET_TAG}."
   docker buildx imagetools create \
     -t "${ES_DEV_IMAGE_REPO}:${TARGET_TAG}" \
@@ -320,8 +327,9 @@ publish_ror_es_prebuild_plugin() {
     return 3
   fi
 
-  local ROR_VERSION GIT_SHA
+  local ROR_VERSION GIT_SHA ES_DEV_IMAGE_REPO
   ROR_VERSION=$(gradle_property pluginVersion) || return 1
+  ES_DEV_IMAGE_REPO=$(es_dev_image_repo) || return 1
   # The commit names the source of the image, so a missing one must stop the build with the cause.
   # The length is fixed: git makes a plain --short longer in a clone with more objects, so a shallow
   # and a full clone of one commit would write two different tags.
