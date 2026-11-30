@@ -74,38 +74,38 @@ test_failed_ghcr_login_stops_job() {
   [ "$status" -eq 1 ] || fail "expected exit 1 on failed GHCR login, got $status"
 }
 
-# with-configured-docker.sh: logs in, runs the command, logs out, and keeps the command status.
-test_wrapper_logs_out_after_success() {
+# Run mode: logs in, runs the command, logs out, and keeps the command status.
+test_run_mode_logs_out_after_success() {
   local dir status=0
   dir=$(make_stubs)
   PATH="$dir/bin:$PATH" TEST_LOG="$dir/log" \
     DOCKER_REGISTRY_USER=hubuser DOCKER_REGISTRY_PASSWORD=hubpass GHCR_TOKEN=ghpat \
     env -u GITHUB_ACTIONS \
-    "$REPO_ROOT/ci/with-configured-docker.sh" bash -c 'echo "cmd ran" >> "$TEST_LOG"' </dev/null >/dev/null 2>&1 || status=$?
+    "$REPO_ROOT/ci/configure-docker.sh" bash -c 'echo "cmd ran" >> "$TEST_LOG"' </dev/null >/dev/null 2>&1 || status=$?
   [ "$status" -eq 0 ] || fail "expected exit 0, got $status: $(cat "$dir/log")"
   [ "$(sed -n 3p "$dir/log")" = "cmd ran" ] || fail "command must run after both logins: $(cat "$dir/log")"
   grep -qx 'docker logout stdin=' "$dir/log" || fail "expected Docker Hub logout: $(cat "$dir/log")"
   grep -qx 'docker logout ghcr.io stdin=' "$dir/log" || fail "expected ghcr.io logout: $(cat "$dir/log")"
 }
 
-test_wrapper_keeps_command_status_and_logs_out() {
+test_run_mode_keeps_command_status_and_logs_out() {
   local dir status=0
   dir=$(make_stubs)
   PATH="$dir/bin:$PATH" TEST_LOG="$dir/log" \
     DOCKER_REGISTRY_USER=hubuser DOCKER_REGISTRY_PASSWORD=hubpass \
     env -u GHCR_TOKEN -u GITHUB_ACTIONS \
-    "$REPO_ROOT/ci/with-configured-docker.sh" bash -c 'exit 7' </dev/null >/dev/null 2>&1 || status=$?
+    "$REPO_ROOT/ci/configure-docker.sh" bash -c 'exit 7' </dev/null >/dev/null 2>&1 || status=$?
   [ "$status" -eq 7 ] || fail "expected the command status 7, got $status"
   grep -qx 'docker logout stdin=' "$dir/log" || fail "expected logout after a failed command: $(cat "$dir/log")"
 }
 
-test_wrapper_logs_out_when_login_fails() {
+test_run_mode_logs_out_when_login_fails() {
   local dir status=0
   dir=$(make_stubs)
   PATH="$dir/bin:$PATH" TEST_LOG="$dir/log" FAIL_GHCR=1 \
     DOCKER_REGISTRY_USER=hubuser DOCKER_REGISTRY_PASSWORD=hubpass GHCR_TOKEN=badpat \
     env -u GITHUB_ACTIONS \
-    "$REPO_ROOT/ci/with-configured-docker.sh" bash -c 'echo "cmd ran" >> "$TEST_LOG"' </dev/null >/dev/null 2>&1 || status=$?
+    "$REPO_ROOT/ci/configure-docker.sh" bash -c 'echo "cmd ran" >> "$TEST_LOG"' </dev/null >/dev/null 2>&1 || status=$?
   [ "$status" -eq 1 ] || fail "expected exit 1 on a failed login, got $status"
   ! grep -q 'cmd ran' "$dir/log" || fail "the command must not run after a failed login"
   grep -qx 'docker logout stdin=' "$dir/log" || fail "expected Docker Hub logout after a failed login: $(cat "$dir/log")"

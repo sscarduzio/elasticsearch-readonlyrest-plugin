@@ -82,14 +82,10 @@ is_pre_release_version() {
 
 # True when HEAD carries the same tree as master's tip: on a develop push, only a merge-back does
 # that. The tree, not the commit, because a merge-back through a PR gets a merge commit.
-# Fetches master from origin, using GH_TOKEN when set. False on any failure.
+# Fetches master from origin; needs no token on a public repo. False on any failure.
 is_merge_back_of_master() {
   local master_tree here_tree
-  local -a auth_args=()
-  if [ -n "${GH_TOKEN:-}" ]; then
-    auth_args=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')")
-  fi
-  git "${auth_args[@]}" fetch --quiet --no-tags --depth=1 origin master 2>/dev/null || return 1
+  git fetch --quiet --no-tags --depth=1 origin master 2>/dev/null || return 1
   master_tree=$(git rev-parse --verify --quiet 'FETCH_HEAD^{tree}') || return 1
   here_tree=$(git rev-parse --verify --quiet 'HEAD^{tree}') || return 1
   ci_log "HEAD tree $here_tree, master tree $master_tree."
@@ -269,12 +265,7 @@ reap_ci_job_containers() {
   [ -n "$ids" ] && docker rm -f $ids 2>/dev/null || true
 }
 
-# The repository of the ROR ES pre-build image. Its namespace comes from gradle.properties, as in the gradle build.
-es_dev_image_repo() {
-  local namespace
-  namespace=$(gradle_property preBuildDockerImageNamespace) || return 1
-  printf '%s/elasticsearch-readonlyrest-dev\n' "$namespace"
-}
+ES_DEV_IMAGE_REPO="$(gradle_property preBuildDockerImageNamespace)/elasticsearch-readonlyrest-dev" || exit 1
 
 # Copies a registry image manifest to a new tag without pulling/rebuilding (multi-platform safe).
 retag_dev_image() {
@@ -285,8 +276,6 @@ retag_dev_image() {
 
   local SOURCE_TAG=$1
   local TARGET_TAG=$2
-  local ES_DEV_IMAGE_REPO
-  ES_DEV_IMAGE_REPO=$(es_dev_image_repo) || return 1
   ci_log "Tagging ${ES_DEV_IMAGE_REPO}:${SOURCE_TAG} as ${ES_DEV_IMAGE_REPO}:${TARGET_TAG}."
   docker buildx imagetools create \
     -t "${ES_DEV_IMAGE_REPO}:${TARGET_TAG}" \
@@ -327,9 +316,8 @@ publish_ror_es_prebuild_plugin() {
     return 3
   fi
 
-  local ROR_VERSION GIT_SHA ES_DEV_IMAGE_REPO
+  local ROR_VERSION GIT_SHA
   ROR_VERSION=$(gradle_property pluginVersion) || return 1
-  ES_DEV_IMAGE_REPO=$(es_dev_image_repo) || return 1
   # The commit names the source of the image, so a missing one must stop the build with the cause.
   # The length is fixed: git makes a plain --short longer in a clone with more objects, so a shallow
   # and a full clone of one commit would write two different tags.

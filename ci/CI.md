@@ -575,13 +575,13 @@ degrade instead of failing.
 
 ### Docker authentication
 
-Every job that pulls or pushes a Docker Hub or ghcr.io image runs its command through one wrapper, and no other:
+Every job that pulls or pushes a Docker Hub or ghcr.io image runs its command through one script, and no other:
 
 ```bash
-ci/with-configured-docker.sh ci/run-pipeline.sh
+ci/configure-docker.sh ci/run-pipeline.sh
 ```
 
-The wrapper sources `ci/configure-docker.sh`, runs the command, and then logs out of Docker Hub and ghcr.io.
+The script configures Docker, runs the command, and then logs out of Docker Hub and ghcr.io.
 It logs out also when the command fails or the job is cancelled. A self-hosted runner keeps `~/.docker/config.json`,
 so a login that stays there is readable by later jobs on the same runner.
 

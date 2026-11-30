@@ -134,6 +134,8 @@ build() {
 
   # shellcheck source=ci/configure-docker.sh
   source ci/configure-docker.sh >&2
+  # A self-hosted runner keeps ~/.docker/config.json, so log out when the script ends.
+  trap 'docker logout >/dev/null 2>&1 || true' EXIT
 
   digest=$(registry_digest "$commit_img") || { ci_log "Docker Hub cannot say whether $commit_img exists."; return 1; }
   if [ -z "$digest" ] || [ "$full_rebuild" = true ]; then

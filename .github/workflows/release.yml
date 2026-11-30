@@ -189,7 +189,7 @@ jobs:
           DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_HUB_RO_TOKEN }}
         run: |
           set -e
-          ci/with-configured-docker.sh ci/run-pipeline.sh
+          ci/configure-docker.sh ci/run-pipeline.sh
 
   # ── RELEASE_ROR (release versions) ────────────────────────────────────────
   release_ror:
@@ -228,7 +228,7 @@ jobs:
           DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_HUB_RW_TOKEN }}
         run: |
           set -e
-          ci/with-configured-docker.sh ci/run-pipeline.sh
+          ci/configure-docker.sh ci/run-pipeline.sh
 
   # ── PUBLISH_MVN_ARTIFACTS (master releases only) ──────────────────────────
   publish_mvn:

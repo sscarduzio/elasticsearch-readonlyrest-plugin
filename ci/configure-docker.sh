@@ -5,11 +5,16 @@
 # It does two things: it points Docker at a pull-through cache, and it authenticates.
 #
 # HOW TO USE IT
-# Source the script. Do not run it. The caller shell needs the variables that the script exports.
+# A CI job runs its command through the script. The script configures Docker, runs the command, and
+# then logs out of Docker Hub and ghcr.io, also when the command fails or the job is cancelled. A
+# self-hosted runner keeps ~/.docker/config.json, so a login that stays there is readable by later jobs.
+# The script exits with the status of the command.
+#
+#   ci/configure-docker.sh ci/run-pipeline.sh
+#
+# A script that needs the configuration in its own shell sources the file instead. It must log out itself.
 #
 #   source ci/configure-docker.sh
-#
-# A CI job does not source it directly. It uses ci/with-configured-docker.sh, which also logs out after the command.
 #
 # ---------------------------------------------------------------------------------------------
 # PART 1: THE MIRROR
@@ -274,6 +279,27 @@ _ror_docker_configure() {
 # under `set -e`, which the GitHub Actions bash shell sets. It does not stop a caller without
 # errexit, which would go on to pull anonymously, so exit also. An interactive shell is the one
 # exception, where exit would close the terminal.
+
+# Run mode: configure, run the command, log out on exit.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  if [ "$#" -eq 0 ]; then
+    echo "Usage: $0 <command> [arguments...]" >&2
+    exit 2
+  fi
+  _ror_docker_logout() {
+    docker logout >/dev/null 2>&1 || true
+    docker logout ghcr.io >/dev/null 2>&1 || true
+  }
+  # The trace of the login command would put the token in the log.
+  set +x
+  trap _ror_docker_logout EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  # A failed login also exits through the EXIT trap, so the script logs out of a partial login too.
+  _ror_docker_configure || exit 1
+  "$@"
+  exit $?
+fi
 
 # Stop the trace of commands while this file runs. Some callers set the xtrace option. The trace of
 # the login command would then put the token in the log.
