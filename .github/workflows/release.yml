@@ -190,7 +190,7 @@ jobs:
         run: |
           set -e
           source ci/configure-docker.sh
-          ci/run-pipeline.sh
+          with_configured_docker ci/run-pipeline.sh
 
   # ── RELEASE_ROR (release versions) ────────────────────────────────────────
   release_ror:
@@ -230,7 +230,7 @@ jobs:
         run: |
           set -e
           source ci/configure-docker.sh
-          ci/run-pipeline.sh
+          with_configured_docker ci/run-pipeline.sh
 
   # ── PUBLISH_MVN_ARTIFACTS (master releases only) ──────────────────────────
   publish_mvn:

@@ -265,7 +265,7 @@ reap_ci_job_containers() {
   [ -n "$ids" ] && docker rm -f $ids 2>/dev/null || true
 }
 
-ES_DEV_IMAGE_REPO="$(gradle_property dockerImageNamespace)/elasticsearch-readonlyrest-dev" || exit 1
+ES_DEV_IMAGE_REPO="$(gradle_property preBuildDockerImageNamespace)/elasticsearch-readonlyrest-dev" || exit 1
 
 # Copies a registry image manifest to a new tag without pulling/rebuilding (multi-platform safe).
 retag_dev_image() {
