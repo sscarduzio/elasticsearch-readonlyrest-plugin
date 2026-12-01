@@ -110,8 +110,8 @@ release condition. `build_ror` is the only job in `ci.yml` that needs `!cancelle
 `release.yml` mirrors `ci.yml`'s job names, because it asks the same questions. `release_setup`
 resolves the image, and on the manual path checks the version the operator typed. `discover` then
 asks the build what to publish — the ES majors from `printEsMajors`, and one `publish` output that
-the event, the branch and the version decide together. `publish_plan` in `ci/publish-plan.sh` holds
-that rule as one `case` over the three, and `ci/tests/publish-plan.test.sh` covers every row:
+the event, the branch and the version decide together. `publish_plan` in `ci/publish-ror-plugins.sh` holds
+that rule as one `case` over the three, and `ci/tests/publish-plan.test.sh` covers every row. Only master and develop reach it:
 
 | Branch | Version | `publish` | Job |
 |---|---|---|---|

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests publish_plan in ci/publish-plan.sh: one row for each event, version kind and branch. A wrong
+# Tests publish_plan in ci/publish-ror-plugins.sh: one row for each event, version kind and branch. A wrong
 # answer publishes a release as a pre-release, publishes a critical version from CI, or the reverse.
 
 set -euo pipefail
@@ -8,7 +8,7 @@ trap 'rm -f "$TEST_ERR_FILE"' EXIT
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck disable=SC1091
-source "$SCRIPT_DIR/../publish-plan.sh"
+source "$SCRIPT_DIR/../publish-ror-plugins.sh"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -45,12 +45,13 @@ while read -r event kind branch expected; do
 done <<< "$ROWS"
 [ "$count" -eq 12 ] || fail "the table has $count rows, expected 12"
 
-# Any other input fails. A feature branch with a release version publishes nothing on CI.
-status=0; publish_plan workflow_run feature/x release >/dev/null 2>&1 || status=$?
-[ "$status" -eq 0 ] || fail "a CI run on another branch with a release version must give none"
-status=0; publish_plan push master release >/dev/null 2>&1 || status=$?
-[ "$status" -ne 0 ] || fail "an unknown event must fail"
-status=0; publish_plan workflow_run master >/dev/null 2>&1 || status=$?
-[ "$status" -ne 0 ] || fail "a missing argument must fail"
+# Any other input fails: only master and develop reach the plan, so an unknown branch, an unknown event
+# and a missing argument are errors, not a quiet "publish nothing".
+for args in "workflow_run feature/x release" "workflow_dispatch feature/x critical" "push master release" "workflow_run master"; do
+  status=0
+  # shellcheck disable=SC2086
+  publish_plan $args >/dev/null 2>&1 || status=$?
+  [ "$status" -ne 0 ] || fail "publish_plan $args must fail"
+done
 
 echo "publish-plan.test.sh: all tests passed"

@@ -19,6 +19,7 @@ import tech.beshu.ror.gradle.RorTaskFinder
 import tech.beshu.ror.gradle.PrintEsModulesTask
 import tech.beshu.ror.gradle.PrintTestMatricesTask
 import tech.beshu.ror.gradle.utils.EsVersions
+import tech.beshu.ror.gradle.utils.PluginArtifact
 
 plugins {
     id 'base'
@@ -105,6 +106,21 @@ tasks.register("printPluginVersionKind") {
                 throw new GradleException(
                     "pluginVersion '$version' must have the form X.Y.Z, X.Y.Z-preN or X.Y.Z-criticalN.")
         }
+    }
+}
+
+// The name of a plugin deliverable for an ES version, without the extension: PluginArtifact.fullName,
+// the one place that builds the name. Prints one line, and nothing else.
+// Usage: ./gradlew printPluginArtifactFullName -PesVersion=8.19.26 --quiet
+tasks.register("printPluginArtifactFullName") {
+    group = 'help'
+    description = 'Prints the full name of the plugin deliverable for -PesVersion'
+    outputs.upToDateWhen { false }
+    doLast {
+        if (!project.hasProperty('esVersion')) {
+            throw new GradleException('printPluginArtifactFullName needs -PesVersion=<ES version>.')
+        }
+        println PluginArtifact.fullName(project, project.property('esVersion').toString())
     }
 }
 

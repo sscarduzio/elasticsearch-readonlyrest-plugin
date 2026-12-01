@@ -90,6 +90,7 @@ test_s3_the_request_lists_one_key_under_the_store_prefix_and_the_key_prefix
 # ── refuse_published_critical_version, with stubbed kind and S3 answer ───────────────────────────
 # The guard runs in a command substitution, so the stub records its calls in a file.
 plugin_version_kind() { [ "${STUB_KIND:-}" != fail ] || return 1; echo "$STUB_KIND"; }
+plugin_artifact_full_name() { [ "${STUB_NAME:-}" != fail ] || return 1; echo "readonlyrest-1.74.0-critical1_es$1"; }
 s3_has_objects_with_prefix() {
   printf '%s\n' "$1" >> "$TEST_ROOT/s3calls"
   [ "${STUB_S3:-}" != fail ] || return 1
@@ -130,6 +131,8 @@ test_guard_an_unknown_answer_stops() {
   [[ $STATUS -ne 0 ]] || fail "an S3 failure must stop the publish"
   STUB_KIND=fail STUB_S3=false guard
   [[ $STATUS -ne 0 ]] || fail "a failing kind must stop the publish"
+  STUB_KIND=critical STUB_S3=false STUB_NAME=fail guard
+  [[ $STATUS -ne 0 ]] || fail "a failing artifact name must stop the publish"
 }
 
 test_guard_a_release_and_a_pre_release_skip_s3

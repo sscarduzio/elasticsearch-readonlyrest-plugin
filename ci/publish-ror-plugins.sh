@@ -245,15 +245,57 @@ publish_version_artifacts() {
   return 0
 }
 
+# What a Release run publishes. discover in .github/workflows/release.yml calls it.
+# Prints one of `release`, `pre_release`, `critical` or `none`. Fails, with a GitHub error on
+# standard error, when a manual run has nothing to publish or a branch carries a wrong version.
+#   $1 event (workflow_dispatch|workflow_run)  $2 branch  $3 kind (release|pre_release|critical)
+#
+# The branch is master or develop: the trigger of release.yml and its manual guard allow no other.
+# The event comes first: a manual run (workflow_dispatch) must publish what it was asked for, or
+# fail. A CI run (workflow_run) publishes what the branch holds, or nothing.
+publish_plan() {
+  if [ "$#" -ne 3 ]; then
+    echo "::error::Usage: publish_plan <event> <branch> <kind>" >&2
+    return 1
+  fi
+  local event=$1 branch=$2 kind=$3
+
+  case "$event:$kind:$branch" in
+    *:pre_release:master)
+      echo "::error::master carries a pre-release version. See docs/dev/branching.md." >&2
+      return 1 ;;
+
+    workflow_dispatch:release:master)  echo release ;;
+    workflow_dispatch:release:develop)
+      echo "::error::develop carries a release version, which publishes nothing from there. A release runs from master." >&2
+      return 1 ;;
+    workflow_dispatch:pre_release:develop)
+      echo "::error::develop carries a pre-release. A pre-release publishes from CI only." >&2
+      return 1 ;;
+    workflow_dispatch:critical:master | workflow_dispatch:critical:develop) echo critical ;;
+
+    workflow_run:release:master)       echo release ;;
+    workflow_run:release:develop)      echo none ;;
+    workflow_run:pre_release:develop)  echo pre_release ;;
+    workflow_run:critical:master | workflow_run:critical:develop) echo none ;;
+
+    *)
+      echo "::error::No plan for the event '$event', the version kind '$kind' and the branch '$branch'." >&2
+      return 1 ;;
+  esac
+}
+
 # A critical version carries no tag, so the zips in S3 are the only record that it was published.
 # It publishes once: a broken one ships as the next criticalN. The prefix names this ES major, so a
 # leg never sees the zips of another leg. Prints nothing; returns 1 when the version must not publish.
 #   $1 ror_version  $2 es major
 refuse_published_critical_version() {
-  local ror_version=$1 es_major=$2 kind exists
+  local ror_version=$1 es_major=$2 kind artifact_name exists
   kind=$(plugin_version_kind) || return 1
   [ "$kind" = critical ] || return 0
-  exists=$(s3_has_objects_with_prefix "${ror_version}/readonlyrest-${ror_version}_es${es_major}.") || return 1
+  artifact_name=$(plugin_artifact_full_name "$es_major") || return 1
+  # The dot ends the major: es1 never matches the zips of es10.
+  exists=$(s3_has_objects_with_prefix "${ror_version}/${artifact_name}.") || return 1
   if [ "$exists" != false ]; then
     ci_log "S3 already holds the ES ${es_major}.x zips of ${ror_version}. Bump the criticalN number."
     return 1

@@ -120,7 +120,7 @@ jobs:
 
           KIND=$(plugin_version_kind) || { echo "::error::cannot tell the kind of the version."; exit 1; }
 
-          source ci/publish-plan.sh
+          source ci/publish-ror-plugins.sh
           PUBLISH=$(publish_plan "$GITHUB_EVENT_NAME" "$RELEASE_BRANCH" "$KIND")
 
           {

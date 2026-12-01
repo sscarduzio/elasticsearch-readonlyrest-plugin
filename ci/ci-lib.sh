@@ -80,6 +80,18 @@ plugin_version_kind() {
   esac
 }
 
+# Prints the name of the plugin deliverable for an ES version, without the extension, for example
+# `readonlyrest-1.74.0_es8.19.26`. The `printPluginArtifactFullName` gradle task holds the only
+# implementation of that name. Take the last line, because configuration-time logging pollutes
+# stdout even under --quiet.
+#   $1 ES version
+plugin_artifact_full_name() {
+  local value
+  value=$(cd "$ROR_REPO_ROOT" && ./gradlew --no-daemon -q printPluginArtifactFullName "-PesVersion=$1" | tail -n 1) || return 1
+  [ -n "$value" ] || { ci_log "printPluginArtifactFullName printed nothing."; return 1; }
+  printf '%s\n' "$value"
+}
+
 # Prints `true` when the S3 store holds at least one object whose key starts with $1, else `false`.
 # $1 is relative to the path prefix of the store $2 (default ARTIFACTS). Any error fails: a caller
 # uses the answer to refuse an overwrite, so an unknown answer must stop it.
