@@ -101,7 +101,7 @@ Manual actions (`workflow_dispatch` → `actionToPerform`): `run_all_tests_on_li
 | Trigger | When | Guard |
 |---|---|---|
 | `workflow_run` | CI finished on develop or master | `workflow_run.conclusion == 'success'` — one value for the whole CI run |
-| `workflow_dispatch` | an operator releases without waiting for tests | branch must be develop or master, the operator types the `pluginVersion` that branch carries, and the version must not be a pre-release |
+| `workflow_dispatch` | an operator releases without waiting for tests, or publishes a critical version | the operator types the `pluginVersion` the branch carries; a release runs from master only, a pre-release never runs, a critical version runs from any branch |
 
 That single `conclusion` check is the reason for the split. A manual release skips the test jobs on
 purpose, and hosting it in `ci.yml` would force `!cancelled()` and a second branch into every
@@ -118,12 +118,19 @@ the branch and the version decide together:
 | `master` | `X.Y.Z-preN` | — | none: `discover` fails the run |
 | `develop` | `X.Y.Z-preN` | `pre_release` | `upload_pre_ror` |
 | `develop` | `X.Y.Z` | `none` | none |
+| any (manual run) | `X.Y.Z-criticalN` | `critical` | `upload_pre_ror` |
+| any (CI run) | `X.Y.Z-criticalN` | `none` | none |
 
 One output, not a version flag plus a branch flag, because every job needs both halves and two
 flags let a job read one of them. The last row is the merge-back: it hands `develop` master's
 `gradle.properties`, so `develop` carries a release version until the next `-pre` bump, and those
 pushes must publish nothing. A `-pre` on `master` is a state the branching rules forbid, and
 `discover` is the first place that sees the branch and the version together.
+
+A `-criticalN` version is a build that goes only to the customers who ask for it. It uploads the
+zips to S3 like a pre-release, with no tag and no Docker image, but only on a manual run. It has no
+tag, so `discover` reads S3 instead: if any ROR ES zip of that version is there, the run stops. A
+version publishes once, and a broken one ships as the next `criticalN`.
 
 Both workflows share one composite action:
 
@@ -267,16 +274,16 @@ A workflow must not work out a fact the build already knows. These Gradle tasks 
 | `printNewestEsVersionForModule` | the newest version of one module | `<module>/build/es-modules/newest-version.txt` |
 | `printAllSupportedEsVersions` | every ES version ROR supports | `build/es-modules/es-versions.txt` |
 | `printTestMatrices` | which ES modules each test matrix covers, per [policy](#test-matrix-policy) | `build/ci-matrices/<name>.json` |
-| `isPreReleaseVersion` | whether the configured `pluginVersion` is a pre-release (`-pre`) | stdout: `true` or `false` |
+| `printPluginVersionKind` | the kind of the configured `pluginVersion` | stdout: `release`, `pre_release` or `critical` |
 
 Every task but the last writes a file, and a caller must read that file, not gradle stdout —
-configuration-time logging can pollute it even under `--quiet`. `isPreReleaseVersion` prints one
+configuration-time logging can pollute it even under `--quiet`. `printPluginVersionKind` prints one
 word instead, which its caller validates.
 
-`isPreReleaseVersion` is the only implementation of the `-pre` rule. It is one half of `discover`'s
-`publish` output; the branch is the other. Its caller goes through `is_pre_release_version` in `ci-lib.sh`. That function
-takes the last line and **fails on anything that is not `true` or `false`**. A silently wrong value
-publishes a release as a pre-release, or the reverse. If the pre-release convention changes, change
+`printPluginVersionKind` is the only implementation of the version-suffix rule. It is one half of
+`discover`'s `publish` output; the branch and the trigger are the other. Its caller goes through
+`plugin_version_kind` in `ci-lib.sh`. That function takes the last line and **fails on any other
+word**. A silently wrong value publishes a release as a pre-release, or the reverse. If the pre-release convention changes, change
 the task, and nothing else.
 
 Reading a property from shell is a fourth case, and `ci-lib.sh`'s `gradle_property` owns it. Its own

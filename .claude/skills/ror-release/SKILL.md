@@ -9,7 +9,7 @@ Source: `beshu-tech/readonlyrest-internal` (`versioning.md`, `releasing.md`), re
 
 ## Versioning rules (binding)
 
-- Stable versions are semver `X.Y.Z`; unstable are `X.Y.Z-preN`. Both live in `/gradle.properties` → `pluginVersion`.
+- Stable versions are semver `X.Y.Z`; unstable are `X.Y.Z-preN`. Both live in `/gradle.properties` → `pluginVersion` `X.Y.Z-criticalN` builds go to chosen customers only: they publish to S3 only from a manual Release run, from any branch, and never twice (see `ci/CI.md`).
 - ES and Kibana plugins are released **in lockstep**: customers must install the same ROR version on both sides. Never release one without the other.
 - `master` holds **stable versions only** — a `-pre` version on master breaks CI. `develop` takes `-pre` versions. Which branch a PR targets: `docs/dev/branching.md`.
 

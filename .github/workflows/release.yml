@@ -15,6 +15,7 @@ on:
         description: >-
           Type the pluginVersion from gradle.properties, exactly. The run stops if it does not match
           the branch you launched from. This is the only guard against an accidental release.
+          A release runs from master. An X.Y.Z-criticalN version runs from any branch.
         required: true
         type: string
 
@@ -61,17 +62,13 @@ jobs:
       - name: Free host disk
         run: ci/free-host-disk.sh
       # Only the manual path needs a guard: the trigger already filtered the workflow_run path.
-      # gradle_property is the one reader of gradle.properties.
-      - name: Check the branch and the typed version
+      # gradle_property is the one reader of gradle.properties. discover checks the branch.
+      - name: Check the typed version
         if: github.event_name == 'workflow_dispatch'
         env:
           CONFIRM_VERSION: ${{ inputs.confirm_version }}
         run: |
           set -e
-          case "$RELEASE_BRANCH" in
-            develop|master) ;;
-            *) echo "::error::A release runs from develop or master only. This is $RELEASE_BRANCH."; exit 1 ;;
-          esac
           . ci/ci-lib.sh
           ACTUAL=$(gradle_property pluginVersion)
           if [ "$CONFIRM_VERSION" != "$ACTUAL" ]; then
@@ -116,16 +113,19 @@ jobs:
 
           MAJORS=$(es_majors_matrix) || { echo "::error::cannot derive the ES majors."; exit 1; }
 
-          IS_PRE=$(is_pre_release_version) || { echo "::error::cannot tell if this is a pre-release."; exit 1; }
+          KIND=$(plugin_version_kind) || { echo "::error::cannot tell the kind of the version."; exit 1; }
 
-          if [ "$RELEASE_BRANCH" = master ] && [ "$IS_PRE" = true ]; then
+          if [ "$RELEASE_BRANCH" = master ] && [ "$KIND" = pre_release ]; then
             echo "::error::master carries the pre-release version $(gradle_property pluginVersion)."
             exit 1
           fi
 
-          if [ "$RELEASE_BRANCH" = master ]; then
+          # A critical version publishes only on the manual path, from any branch.
+          if [ "$KIND" = critical ]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then PUBLISH=critical; else PUBLISH=none; fi
+          elif [ "$RELEASE_BRANCH" = master ]; then
             PUBLISH=release
-          elif [ "$IS_PRE" = true ]; then
+          elif [ "$KIND" = pre_release ]; then
             PUBLISH=pre_release
           else
             PUBLISH=none
@@ -133,7 +133,7 @@ jobs:
 
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             case "$PUBLISH" in
-              release)
+              release|critical)
                 ;;
               pre_release)
                 echo "::error::$RELEASE_BRANCH carries a pre-release. A pre-release publishes from CI only."
@@ -156,12 +156,34 @@ jobs:
             echo "Publishes: $PUBLISH"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ── UPLOAD_PRE_ROR (pre-release versions, automatic path only) ────────────
+      # A critical version carries no tag, so its S3 objects are the only publish record. A version
+      # publishes once: a broken one ships as the next criticalN.
+      - name: Refuse a critical version that S3 already holds
+        if: steps.plan.outputs.publish == 'critical'
+        env:
+          ROR_S3_ENDPOINT_URL: ${{ vars.ROR_S3_ENDPOINT_URL }}
+          ROR_S3_REGION: ${{ vars.ROR_S3_REGION }}
+          ROR_S3_BUCKET: ${{ vars.ROR_S3_BUCKET }}
+          ROR_S3_ACCESS_KEY_ID: ${{ secrets.ROR_S3_ACCESS_KEY_ID }}
+          ROR_S3_SECRET_ACCESS_KEY: ${{ secrets.ROR_S3_SECRET_ACCESS_KEY }}
+          ROR_S3_PATH_ARTIFACTS: ${{ vars.ROR_S3_PATH_ARTIFACTS }}
+        run: |
+          set -eo pipefail
+          source ci/ci-lib.sh
+          VERSION=$(gradle_property pluginVersion)
+          EXISTS=$(s3_has_objects_with_prefix "${VERSION}/readonlyrest-${VERSION}_es") || { echo "::error::cannot list S3."; exit 1; }
+          if [ "$EXISTS" != false ]; then
+            echo "::error::S3 already holds ROR ES zips of $VERSION. Bump the criticalN number."
+            exit 1
+          fi
+
+  # ── UPLOAD_PRE_ROR (pre-release on the automatic path, critical on the manual path) ──
+  # Both upload the zips to S3 only: no tag, no Docker image.
   upload_pre_ror:
     needs: [ release_setup, discover ]
     if: >-
-      needs.discover.outputs.publish == 'pre_release' &&
-      github.event_name == 'workflow_run'
+      (needs.discover.outputs.publish == 'pre_release' && github.event_name == 'workflow_run') ||
+      needs.discover.outputs.publish == 'critical'
     runs-on: &self_hosted_runner ${{ fromJSON(vars.ES_PUBLISH_RUNS_ON || '["self-hosted","Linux","X64"]') }}
     container: *toolchains_container
     timeout-minutes: 600

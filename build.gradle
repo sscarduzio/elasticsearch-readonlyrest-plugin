@@ -84,16 +84,28 @@ tasks.register("printEsMajors") {
     }
 }
 
-// Is the configured pluginVersion a pre-release? Prints `true` or `false`, and nothing else.
-// A `-pre` suffix uploads a pre-release; anything else releases. This task is the only
-// implementation of that rule; shell callers use `is_pre_release_version`.
-// Usage: ./gradlew isPreReleaseVersion --quiet
-tasks.register("isPreReleaseVersion") {
+// The kind of the configured pluginVersion. Prints one word, and nothing else:
+//   release      X.Y.Z, released from master
+//   pre_release  X.Y.Z-preN, uploaded to S3 by CI on develop
+//   critical     X.Y.Z-criticalN, uploaded to S3 only by a manual Release run, from any branch
+// This task is the only implementation of that rule; shell callers use `plugin_version_kind`.
+// Usage: ./gradlew printPluginVersionKind --quiet
+tasks.register("printPluginVersionKind") {
     group = 'help'
-    description = 'Prints true if the configured pluginVersion is a pre-release, false otherwise'
+    description = 'Prints release, pre_release or critical for the configured pluginVersion'
     outputs.upToDateWhen { false }
     doLast {
-        println pluginVersion.toString().contains('-pre')
+        def version = pluginVersion.toString()
+        if (version.contains('-critical')) {
+            if (!(version ==~ /\d+\.\d+\.\d+-critical\d+/)) {
+                throw new GradleException("pluginVersion '$version' must have the form X.Y.Z-criticalN.")
+            }
+            println 'critical'
+        } else if (version.contains('-pre')) {
+            println 'pre_release'
+        } else {
+            println 'release'
+        }
     }
 }
 
