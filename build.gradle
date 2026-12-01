@@ -19,6 +19,7 @@ import tech.beshu.ror.gradle.RorTaskFinder
 import tech.beshu.ror.gradle.PrintEsModulesTask
 import tech.beshu.ror.gradle.PrintTestMatricesTask
 import tech.beshu.ror.gradle.utils.EsVersions
+import tech.beshu.ror.gradle.utils.PluginArtifact
 
 plugins {
     id 'base'
@@ -84,16 +85,41 @@ tasks.register("printEsMajors") {
     }
 }
 
-// Is the configured pluginVersion a pre-release? Prints `true` or `false`, and nothing else.
-// A `-pre` suffix uploads a pre-release; anything else releases. This task is the only
-// implementation of that rule; shell callers use `is_pre_release_version`.
-// Usage: ./gradlew isPreReleaseVersion --quiet
-tasks.register("isPreReleaseVersion") {
+// The kind of the configured pluginVersion. Prints one word, and nothing else:
+//   release      X.Y.Z, released from master
+//   pre_release  X.Y.Z-preN, uploaded to S3 by CI on develop
+//   critical     X.Y.Z-criticalN, uploaded to S3 by a manual Release run from master or develop
+// Any other form fails the build. This task is the only implementation of that rule.
+// Usage: ./gradlew printPluginVersionKind --quiet
+tasks.register("printPluginVersionKind") {
     group = 'help'
-    description = 'Prints true if the configured pluginVersion is a pre-release, false otherwise'
+    description = 'Prints release, pre_release or critical for the configured pluginVersion'
     outputs.upToDateWhen { false }
     doLast {
-        println pluginVersion.toString().contains('-pre')
+        def version = pluginVersion.toString()
+        switch (version) {
+            case ~/\d+\.\d+\.\d+/:             println 'release'; break
+            case ~/\d+\.\d+\.\d+-pre\d+/:      println 'pre_release'; break
+            case ~/\d+\.\d+\.\d+-critical\d+/: println 'critical'; break
+            default:
+                throw new GradleException(
+                    "pluginVersion '$version' must have the form X.Y.Z, X.Y.Z-preN or X.Y.Z-criticalN.")
+        }
+    }
+}
+
+// The name of a plugin deliverable for an ES version, without the extension: PluginArtifact.fullName,
+// the one place that builds the name. Prints one line, and nothing else.
+// Usage: ./gradlew printPluginArtifactFullName -PesVersion=8.19.26 --quiet
+tasks.register("printPluginArtifactFullName") {
+    group = 'help'
+    description = 'Prints the full name of the plugin deliverable for -PesVersion'
+    outputs.upToDateWhen { false }
+    doLast {
+        if (!project.hasProperty('esVersion')) {
+            throw new GradleException('printPluginArtifactFullName needs -PesVersion=<ES version>.')
+        }
+        println PluginArtifact.fullName(project, project.property('esVersion').toString())
     }
 }
 

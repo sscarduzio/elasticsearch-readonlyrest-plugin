@@ -3,7 +3,7 @@
 CI runs on GitHub Actions: `.github/workflows/ci.yml`. The Linux **test and build** jobs run on
 **GitHub-hosted** `ubuntu-latest` runners inside the `beshultd/ror-ci-toolchains` image; Windows
 jobs run on GitHub-hosted `windows-2025`. The **release** jobs are the exception and stay on the
-shared self-hosted box: `upload_pre_ror`, `release_ror` and `publish_mvn` in `release.yml`.
+shared self-hosted box: `s3_plugins_upload`, `release_ror` and `publish_mvn` in `release.yml`.
 
 Every job reads its runner from a repo variable. An unset variable gives the runner named above, so
 this repo sets none of them. Set one to move its jobs to another pool, for example when the
@@ -15,7 +15,7 @@ shared `CI_RUNS_ON`, `LIGHT_RUNS_ON` and the others of `readonlyrest_kbn` into t
 | `ES_LIGHT_RUNS_ON` | `["ubuntu-latest"]` | `ci_setup`, `toolchains_verify`, `discover`, `e2e_order_kbn_images`, `release_setup`, the `discover` of `release.yml`, the `plan` and `cleanup` jobs of `build-toolchains-image.yml`, and the small workflows (`pr-conventions`, `claude`, `claude-code-review`, `flake-ledger`, `actionstrings_gen`, `verify-publish-credentials`) |
 | `ES_CI_RUNS_ON` | `["ubuntu-latest"]` | `optional_checks`, `required_checks`, `unit_tests_linux`, `it_linux`, `e2e_build_es_images`, `e2e_tests`, `build_ror` |
 | `ES_WINDOWS_RUNS_ON` | `["windows-2025"]` | `it_windows`, `unit_tests_windows` |
-| `ES_PUBLISH_RUNS_ON` | `["self-hosted","Linux","X64"]` | `upload_pre_ror`, `release_ror`, `publish_mvn` |
+| `ES_PUBLISH_RUNS_ON` | `["self-hosted","Linux","X64"]` | `s3_plugins_upload`, `release_ror`, `publish_mvn` |
 | `ES_PUBLISH_RUNS_ON` | `["ubuntu-latest"]` | `mirror-es-libs.yml`, `publish-pre-builds.yml` |
 | `ES_IMAGE_BUILD_RUNS_ON` | `["ubuntu-latest"]` | the `build` job of `build-toolchains-image.yml`, `disk-probe.yml` |
 
@@ -40,7 +40,7 @@ matrix. Only integration-test coverage is gone, so a regression specific to one 
 ships untested. Remove a name from that set to test that module again, at the price of runner
 minutes.
 
-The release path (`upload_pre_ror`, `release_ror`, `publish_mvn`) runs on the **self-hosted** box:
+The release path (`s3_plugins_upload`, `release_ror`, `publish_mvn`) runs on the **self-hosted** box:
 it pushes artifacts and runs for hours.
 
 **Every job calls `ci/free-host-disk.sh` right after checkout**, including a new one. The script
@@ -100,8 +100,8 @@ Manual actions (`workflow_dispatch` → `actionToPerform`): `run_all_tests_on_li
 
 | Trigger | When | Guard |
 |---|---|---|
-| `workflow_run` | CI finished on develop or master | `workflow_run.conclusion == 'success'` — one value for the whole CI run |
-| `workflow_dispatch` | an operator releases without waiting for tests | branch must be develop or master, the operator types the `pluginVersion` that branch carries, and the version must not be a pre-release |
+| `workflow_run` | CI finished on develop or master | `workflow_run.conclusion == 'success'` — one value for the whole CI run — and the repo owner is `sscarduzio`: a copy of the repo never publishes automatically |
+| `workflow_dispatch` | an operator releases without waiting for tests, or publishes a critical version | the operator types the `pluginVersion` the branch carries; the branch must be develop or master; a release runs from master only, a pre-release never runs |
 
 That single `conclusion` check is the reason for the split. A manual release skips the test jobs on
 purpose, and hosting it in `ci.yml` would force `!cancelled()` and a second branch into every
@@ -110,20 +110,29 @@ release condition. `build_ror` is the only job in `ci.yml` that needs `!cancelle
 `release.yml` mirrors `ci.yml`'s job names, because it asks the same questions. `release_setup`
 resolves the image, and on the manual path checks the version the operator typed. `discover` then
 asks the build what to publish — the ES majors from `printEsMajors`, and one `publish` output that
-the branch and the version decide together:
+the event, the branch and the version decide together. `publish_plan` in `ci/publish-ror-plugins.sh` holds
+that rule as one `case` over the three (it asks the version kind itself), and `ci/tests/publish-plan.test.sh` covers every row. Only master and develop reach it:
 
 | Branch | Version | `publish` | Job |
 |---|---|---|---|
 | `master` | `X.Y.Z` | `release` | `release_ror`, `publish_mvn` |
 | `master` | `X.Y.Z-preN` | — | none: `discover` fails the run |
-| `develop` | `X.Y.Z-preN` | `pre_release` | `upload_pre_ror` |
+| `develop` | `X.Y.Z-preN` | `pre_release` | `s3_plugins_upload` |
 | `develop` | `X.Y.Z` | `none` | none |
+| `develop` or `master` (manual run) | `X.Y.Z-criticalN` | `critical` | `s3_plugins_upload` |
+| `develop` or `master` (CI run) | `X.Y.Z-criticalN` | `none` | none |
 
 One output, not a version flag plus a branch flag, because every job needs both halves and two
 flags let a job read one of them. The last row is the merge-back: it hands `develop` master's
 `gradle.properties`, so `develop` carries a release version until the next `-pre` bump, and those
 pushes must publish nothing. A `-pre` on `master` is a state the branching rules forbid, and
 `discover` is the first place that sees the branch and the version together.
+
+A `-criticalN` version is a build that goes only to the customers who ask for it. It uploads the
+zips to S3 like a pre-release, with no tag and no Docker image, but only on a manual run from develop
+or master, the branches of a release and of a pre-release. It has no tag, so `publish_es_major` reads
+S3 before it builds: if the zips of that version and that ES major are there, the leg stops. A
+version publishes once, and a broken one ships as the next `criticalN`.
 
 Both workflows share one composite action:
 
@@ -267,16 +276,16 @@ A workflow must not work out a fact the build already knows. These Gradle tasks 
 | `printNewestEsVersionForModule` | the newest version of one module | `<module>/build/es-modules/newest-version.txt` |
 | `printAllSupportedEsVersions` | every ES version ROR supports | `build/es-modules/es-versions.txt` |
 | `printTestMatrices` | which ES modules each test matrix covers, per [policy](#test-matrix-policy) | `build/ci-matrices/<name>.json` |
-| `isPreReleaseVersion` | whether the configured `pluginVersion` is a pre-release (`-pre`) | stdout: `true` or `false` |
+| `printPluginVersionKind` | the kind of the configured `pluginVersion` | stdout: `release`, `pre_release` or `critical` |
 
 Every task but the last writes a file, and a caller must read that file, not gradle stdout —
-configuration-time logging can pollute it even under `--quiet`. `isPreReleaseVersion` prints one
+configuration-time logging can pollute it even under `--quiet`. `printPluginVersionKind` prints one
 word instead, which its caller validates.
 
-`isPreReleaseVersion` is the only implementation of the `-pre` rule. It is one half of `discover`'s
-`publish` output; the branch is the other. Its caller goes through `is_pre_release_version` in `ci-lib.sh`. That function
-takes the last line and **fails on anything that is not `true` or `false`**. A silently wrong value
-publishes a release as a pre-release, or the reverse. If the pre-release convention changes, change
+`printPluginVersionKind` is the only implementation of the version-suffix rule. It is one half of
+`discover`'s `publish` output; the branch and the trigger are the other. Its caller goes through
+`plugin_version_kind` in `ci-lib.sh`. That function takes the last line and **fails on any other
+word**. A silently wrong value publishes a release as a pre-release, or the reverse. If the pre-release convention changes, change
 the task, and nothing else.
 
 Reading a property from shell is a fourth case, and `ci-lib.sh`'s `gradle_property` owns it. Its own
@@ -506,7 +515,7 @@ each prefix separately". That was never true: the artifacts key writes `builds/`
 
 | Store | Holds | Written by |
 |---|---|---|
-| `ARTIFACTS` | the plugin zips customers download (`builds/`) | `upload_pre_ror` / `release_ror` |
+| `ARTIFACTS` | the plugin zips customers download (`builds/`) | `s3_plugins_upload` / `release_ror` |
 | `LIBS` | ES jars + POMs mirrored for versions not yet on Maven Central (`libs/`) | the `mirror-es-libs.yml` workflow |
 | `E2E_REPORTS` | Cypress videos + screenshots of failed e2e runs (`e2e_reports/`) | `e2e_tests`, on failure only |
 
@@ -554,7 +563,7 @@ change to all three.
 | `ROR_S3_ACCESS_KEY_ID` / `ROR_S3_SECRET_ACCESS_KEY` | the one S3 key pair; writes `builds/`, `libs/` and `e2e_reports/` |
 | `DOCKER_HUB_USER` / `DOCKER_HUB_RW_TOKEN` | the push account. It pushes the ROR and toolchains images, and authenticates the pulls of the same job. A job maps it into `DOCKER_REGISTRY_USER` / `DOCKER_REGISTRY_PASSWORD`, which is the one pair `configure-docker.sh` reads |
 | `DOCKER_HUB_DELETE_TOKEN` | a Docker Hub token with the Delete scope. The `cleanup` job of `build-toolchains-image.yml` deletes old toolchains image tags with it. Without it, the job lists them only |
-| `DOCKER_HUB_USER` / `DOCKER_HUB_RO_TOKEN` | the read-only token; it cannot push — it is refused push scope. `unit_tests_linux`, `it_linux` and `upload_pre_ror` map it into `DOCKER_REGISTRY_USER` / `DOCKER_REGISTRY_PASSWORD`, which authenticates the pulls their steps make. No `container:` pull uses it, because the runner makes that pull before step 1. Without it, a pull request from a fork continues with anonymous pulls, and every other event stops |
+| `DOCKER_HUB_USER` / `DOCKER_HUB_RO_TOKEN` | the read-only token; it cannot push — it is refused push scope. `unit_tests_linux`, `it_linux` and `s3_plugins_upload` map it into `DOCKER_REGISTRY_USER` / `DOCKER_REGISTRY_PASSWORD`, which authenticates the pulls their steps make. No `container:` pull uses it, because the runner makes that pull before step 1. Without it, a pull request from a fork continues with anonymous pulls, and every other event stops |
 | `ROR_ENT_ACTIVATION_TOKEN` | ROR PRO/Enterprise key the e2e stack boots with. **The secret is renamed; the env var handed to the container stays `ROR_ACTIVATION_KEY`, which is the customer-facing name** |
 | `ROR_GH_TOKEN` | cross-repo GitHub PAT: dispatches the ROR KBN image build, reads run status, pushes docs |
 | `NVD_API_KEY`, `OSS_INDEX_USERNAME`, `OSS_INDEX_PASSWORD` | `cve_check` feeds |
