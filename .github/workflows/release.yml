@@ -15,7 +15,7 @@ on:
         description: >-
           Type the pluginVersion from gradle.properties, exactly. The run stops if it does not match
           the branch you launched from. This is the only guard against an accidental release.
-          A release runs from master. An X.Y.Z-criticalN version runs from any branch.
+          A release runs from master. An X.Y.Z-criticalN version runs from master or develop.
         required: true
         type: string
 
@@ -62,13 +62,17 @@ jobs:
       - name: Free host disk
         run: ci/free-host-disk.sh
       # Only the manual path needs a guard: the trigger already filtered the workflow_run path.
-      # gradle_property is the one reader of gradle.properties. discover checks the branch.
-      - name: Check the typed version
+      # gradle_property is the one reader of gradle.properties.
+      - name: Check the branch and the typed version
         if: github.event_name == 'workflow_dispatch'
         env:
           CONFIRM_VERSION: ${{ inputs.confirm_version }}
         run: |
           set -e
+          case "$RELEASE_BRANCH" in
+            develop|master) ;;
+            *) echo "::error::A release runs from develop or master only. This is $RELEASE_BRANCH."; exit 1 ;;
+          esac
           . ci/ci-lib.sh
           ACTUAL=$(gradle_property pluginVersion)
           if [ "$CONFIRM_VERSION" != "$ACTUAL" ]; then
@@ -120,7 +124,7 @@ jobs:
             exit 1
           fi
 
-          # A critical version publishes only on the manual path, from any branch.
+          # A critical version publishes only on the manual path. The branch guard above limits it to master or develop.
           if [ "$KIND" = critical ]; then
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then PUBLISH=critical; else PUBLISH=none; fi
           elif [ "$RELEASE_BRANCH" = master ]; then
@@ -156,30 +160,10 @@ jobs:
             echo "Publishes: $PUBLISH"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # A critical version carries no tag, so its S3 objects are the only publish record. A version
-      # publishes once: a broken one ships as the next criticalN.
-      - name: Refuse a critical version that S3 already holds
-        if: steps.plan.outputs.publish == 'critical'
-        env:
-          ROR_S3_ENDPOINT_URL: ${{ vars.ROR_S3_ENDPOINT_URL }}
-          ROR_S3_REGION: ${{ vars.ROR_S3_REGION }}
-          ROR_S3_BUCKET: ${{ vars.ROR_S3_BUCKET }}
-          ROR_S3_ACCESS_KEY_ID: ${{ secrets.ROR_S3_ACCESS_KEY_ID }}
-          ROR_S3_SECRET_ACCESS_KEY: ${{ secrets.ROR_S3_SECRET_ACCESS_KEY }}
-          ROR_S3_PATH_ARTIFACTS: ${{ vars.ROR_S3_PATH_ARTIFACTS }}
-        run: |
-          set -eo pipefail
-          source ci/ci-lib.sh
-          VERSION=$(gradle_property pluginVersion)
-          EXISTS=$(s3_has_objects_with_prefix "${VERSION}/readonlyrest-${VERSION}_es") || { echo "::error::cannot list S3."; exit 1; }
-          if [ "$EXISTS" != false ]; then
-            echo "::error::S3 already holds ROR ES zips of $VERSION. Bump the criticalN number."
-            exit 1
-          fi
-
-  # ── UPLOAD_PRE_ROR (pre-release on the automatic path, critical on the manual path) ──
-  # Both upload the zips to S3 only: no tag, no Docker image.
-  upload_pre_ror:
+  # ── UPLOAD_ZIPS_ROR (pre-release on the automatic path, critical on the manual path) ──
+  # Both upload the zips to S3 only: no tag, no Docker image. publish_es_major refuses a critical
+  # version whose zips S3 already holds.
+  upload_zips_ror:
     needs: [ release_setup, discover ]
     if: >-
       (needs.discover.outputs.publish == 'pre_release' && github.event_name == 'workflow_run') ||
@@ -196,9 +180,9 @@ jobs:
         with: { ref: "${{ env.RELEASE_SHA }}", fetch-depth: 1, persist-credentials: false }
       - name: Free host disk
         run: ci/free-host-disk.sh
-      - name: upload_pre_plugins
+      - name: upload_zips_plugins
         env:
-          ROR_TASK: upload_pre_plugins
+          ROR_TASK: upload_zips_plugins
           ES_MAJOR: ${{ matrix.ES_MAJOR }}
           ROR_S3_ENDPOINT_URL: ${{ vars.ROR_S3_ENDPOINT_URL }}
           ROR_S3_REGION: ${{ vars.ROR_S3_REGION }}

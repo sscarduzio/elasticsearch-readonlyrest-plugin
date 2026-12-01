@@ -87,8 +87,9 @@ tasks.register("printEsMajors") {
 // The kind of the configured pluginVersion. Prints one word, and nothing else:
 //   release      X.Y.Z, released from master
 //   pre_release  X.Y.Z-preN, uploaded to S3 by CI on develop
-//   critical     X.Y.Z-criticalN, uploaded to S3 only by a manual Release run, from any branch
-// This task is the only implementation of that rule; shell callers use `plugin_version_kind`.
+//   critical     X.Y.Z-criticalN, uploaded to S3 by a manual Release run from master or develop
+// Any other form fails the build. This task is the only implementation of that rule; shell callers
+// use `plugin_version_kind`.
 // Usage: ./gradlew printPluginVersionKind --quiet
 tasks.register("printPluginVersionKind") {
     group = 'help'
@@ -96,15 +97,13 @@ tasks.register("printPluginVersionKind") {
     outputs.upToDateWhen { false }
     doLast {
         def version = pluginVersion.toString()
-        if (version.contains('-critical')) {
-            if (!(version ==~ /\d+\.\d+\.\d+-critical\d+/)) {
-                throw new GradleException("pluginVersion '$version' must have the form X.Y.Z-criticalN.")
-            }
-            println 'critical'
-        } else if (version.contains('-pre')) {
-            println 'pre_release'
-        } else {
-            println 'release'
+        switch (version) {
+            case ~/\d+\.\d+\.\d+/:             println 'release'; break
+            case ~/\d+\.\d+\.\d+-pre\d+/:      println 'pre_release'; break
+            case ~/\d+\.\d+\.\d+-critical\d+/: println 'critical'; break
+            default:
+                throw new GradleException(
+                    "pluginVersion '$version' must have the form X.Y.Z, X.Y.Z-preN or X.Y.Z-criticalN.")
         }
     }
 }
