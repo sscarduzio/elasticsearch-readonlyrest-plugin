@@ -100,7 +100,7 @@ Manual actions (`workflow_dispatch` → `actionToPerform`): `run_all_tests_on_li
 
 | Trigger | When | Guard |
 |---|---|---|
-| `workflow_run` | CI finished on develop or master | `workflow_run.conclusion == 'success'` — one value for the whole CI run |
+| `workflow_run` | CI finished on develop or master | `workflow_run.conclusion == 'success'` — one value for the whole CI run — and the repo owner is `sscarduzio`: a copy of the repo never publishes automatically |
 | `workflow_dispatch` | an operator releases without waiting for tests, or publishes a critical version | the operator types the `pluginVersion` the branch carries; the branch must be develop or master; a release runs from master only, a pre-release never runs |
 
 That single `conclusion` check is the reason for the split. A manual release skips the test jobs on

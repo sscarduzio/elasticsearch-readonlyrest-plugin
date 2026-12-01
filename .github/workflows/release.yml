@@ -44,11 +44,12 @@ env:
 jobs:
 
   # ── RELEASE_SETUP ─────────────────────────────────────────────────────────
-  # May this run publish, and from which branch?
+  # May this run publish, and from which branch? A copy of this repo never publishes automatically.
   release_setup:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
+        github.repository_owner == 'sscarduzio' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.conclusion == 'success'
       )
