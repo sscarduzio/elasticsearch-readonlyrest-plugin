@@ -89,8 +89,7 @@ tasks.register("printEsMajors") {
 //   release      X.Y.Z, released from master
 //   pre_release  X.Y.Z-preN, uploaded to S3 by CI on develop
 //   critical     X.Y.Z-criticalN, uploaded to S3 by a manual Release run from master or develop
-// Any other form fails the build. This task is the only implementation of that rule; shell callers
-// use `plugin_version_kind`.
+// Any other form fails the build. This task is the only implementation of that rule.
 // Usage: ./gradlew printPluginVersionKind --quiet
 tasks.register("printPluginVersionKind") {
     group = 'help'

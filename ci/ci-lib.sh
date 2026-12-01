@@ -68,9 +68,8 @@ es_majors_matrix() {
   jq -Rc -s 'split("\n") | map(select(length > 0)) | {include: map({ES_MAJOR: .})}' < "$file"
 }
 
-# Prints `release`, `pre_release` or `critical`: the kind of the configured pluginVersion. The
-# `printPluginVersionKind` gradle task holds the only implementation of that rule. Take the last
-# line, because configuration-time logging pollutes stdout even under --quiet, and fail on any other word.
+# Prints `release`, `pre_release` or `critical`, and fails on any other word, so a caller never
+# acts on a wrong kind. Gradle logs at configuration time even under --quiet, so take the last line.
 plugin_version_kind() {
   local value
   value=$(cd "$ROR_REPO_ROOT" && ./gradlew --no-daemon -q printPluginVersionKind | tail -n 1) || return 1
@@ -81,9 +80,7 @@ plugin_version_kind() {
 }
 
 # Prints the name of the plugin deliverable for an ES version, without the extension, for example
-# `readonlyrest-1.74.0_es8.19.26`. The `printPluginArtifactFullName` gradle task holds the only
-# implementation of that name. Take the last line, because configuration-time logging pollutes
-# stdout even under --quiet.
+# `readonlyrest-1.74.0_es8.19.26`. Fails when Gradle prints nothing.
 #   $1 ES version
 plugin_artifact_full_name() {
   local value

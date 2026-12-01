@@ -245,20 +245,20 @@ publish_version_artifacts() {
   return 0
 }
 
-# What a Release run publishes. discover in .github/workflows/release.yml calls it.
 # Prints one of `release`, `pre_release`, `critical` or `none`. Fails, with a GitHub error on
-# standard error, when a manual run has nothing to publish or a branch carries a wrong version.
-#   $1 event (workflow_dispatch|workflow_run)  $2 branch  $3 kind (release|pre_release|critical)
+# standard error, when a manual run has nothing to publish, a branch carries a wrong version, or
+# the version has no kind. Only master and develop reach it.
+#   $1 event (workflow_dispatch|workflow_run)  $2 branch
 #
-# The branch is master or develop: the trigger of release.yml and its manual guard allow no other.
-# The event comes first: a manual run (workflow_dispatch) must publish what it was asked for, or
-# fail. A CI run (workflow_run) publishes what the branch holds, or nothing.
+# A manual run (workflow_dispatch) publishes what it was asked for, or fails. A CI run
+# (workflow_run) publishes what the branch holds, or nothing.
 publish_plan() {
-  if [ "$#" -ne 3 ]; then
-    echo "::error::Usage: publish_plan <event> <branch> <kind>" >&2
+  if [ "$#" -ne 2 ]; then
+    echo "::error::Usage: publish_plan <event> <branch>" >&2
     return 1
   fi
-  local event=$1 branch=$2 kind=$3
+  local event=$1 branch=$2 kind
+  kind=$(plugin_version_kind) || { echo "::error::cannot tell the kind of the version." >&2; return 1; }
 
   case "$event:$kind:$branch" in
     *:pre_release:master)
@@ -285,9 +285,9 @@ publish_plan() {
   esac
 }
 
-# A critical version carries no tag, so the zips in S3 are the only record that it was published.
-# It publishes once: a broken one ships as the next criticalN. The prefix names this ES major, so a
-# leg never sees the zips of another leg. Prints nothing; returns 1 when the version must not publish.
+# Returns 1 when a critical version must not publish: its zips are in S3 already, or S3 cannot say.
+# A critical version has no tag, so S3 is the only record of a publish, and a broken version ships as
+# the next criticalN. The prefix names this ES major, so a leg never sees the zips of another leg.
 #   $1 ror_version  $2 es major
 refuse_published_critical_version() {
   local ror_version=$1 es_major=$2 kind artifact_name exists

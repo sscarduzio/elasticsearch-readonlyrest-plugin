@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests the guard that stops a second publish of a critical version: refuse_published_critical_version
-# in ci/publish-ror-plugins.sh, and the S3 answer it relies on, s3_has_objects_with_prefix in ci/ci-lib.sh.
+# Tests the guard that stops a second publish of a critical version: refuse_published_critical_version,
+# and the S3 answer it relies on, s3_has_objects_with_prefix.
 # A critical version has no tag, so the zips in S3 are the only record of a publish. An unknown answer
 # must stop the publish, never read as "nothing there".
 #

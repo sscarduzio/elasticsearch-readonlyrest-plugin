@@ -118,10 +118,8 @@ jobs:
 
           MAJORS=$(es_majors_matrix) || { echo "::error::cannot derive the ES majors."; exit 1; }
 
-          KIND=$(plugin_version_kind) || { echo "::error::cannot tell the kind of the version."; exit 1; }
-
           source ci/publish-ror-plugins.sh
-          PUBLISH=$(publish_plan "$GITHUB_EVENT_NAME" "$RELEASE_BRANCH" "$KIND")
+          PUBLISH=$(publish_plan "$GITHUB_EVENT_NAME" "$RELEASE_BRANCH")
 
           {
             echo "majors_matrix=$MAJORS"
@@ -134,8 +132,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ── S3_PLUGINS_UPLOAD (pre-release on the automatic path, critical on the manual path) ──
-  # Both upload the zips to S3 only: no tag, no Docker image. publish_es_major refuses a critical
-  # version whose zips S3 already holds.
+  # Both upload the zips to S3 only: no tag, no Docker image.
   s3_plugins_upload:
     needs: [ release_setup, discover ]
     if: >-
