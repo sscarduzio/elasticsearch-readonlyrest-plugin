@@ -3,6 +3,9 @@
 # Function library for publishing ROR plugins (build once per ES module, repackage for each supported version).
 # Sourced by ci/run-pipeline.sh.
 
+# The owner of the public repo. Every other owner runs a copy of it.
+PUBLIC_REPOSITORY_OWNER=sscarduzio
+
 # The status of publish_version_artifacts and publish_module when an S3 upload fails. The uploader
 # has already retried every transient answer, so publish_es_major does not build the module again.
 PUBLISH_UPLOAD_FAILED=5
@@ -253,12 +256,18 @@ publish_version_artifacts() {
 # A manual run (workflow_dispatch) publishes what it was asked for, or fails. A CI run
 # (workflow_run) publishes what the branch holds, or nothing.
 publish_plan() {
-  if [ "$#" -ne 2 ]; then
-    echo "::error::Usage: publish_plan <event> <branch>" >&2
+  if [ "$#" -ne 3 ]; then
+    echo "::error::Usage: publish_plan <event> <branch> <repository owner>" >&2
     return 1
   fi
-  local event=$1 branch=$2 kind
+  local event=$1 branch=$2 owner=$3 kind
   kind=$(plugin_version_kind) || { echo "::error::cannot tell the kind of the version." >&2; return 1; }
+
+  # Releases and pre-releases come only from the public repo; a copy can publish critical versions only.
+  if [ "$owner" != "$PUBLIC_REPOSITORY_OWNER" ] && [ "$kind" != critical ]; then
+    echo "::error::This repo is a copy (owner '$owner'). A copy publishes only X.Y.Z-criticalN versions, and this version is a $kind." >&2
+    return 1
+  fi
 
   case "$event:$kind:$branch" in
     *:pre_release:master)
