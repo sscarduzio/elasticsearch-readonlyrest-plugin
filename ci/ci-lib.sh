@@ -68,15 +68,47 @@ es_majors_matrix() {
   jq -Rc -s 'split("\n") | map(select(length > 0)) | {include: map({ES_MAJOR: .})}' < "$file"
 }
 
-# Prints `true` or `false`: is the configured pluginVersion a pre-release? The `isPreReleaseVersion`
-# gradle task holds the only implementation of that rule. Take the last line, because
-# configuration-time logging pollutes stdout even under --quiet, and fail on any other word.
-is_pre_release_version() {
+# Prints `release`, `pre_release` or `critical`, and fails on any other word, so a caller never
+# acts on a wrong kind. Gradle logs at configuration time even under --quiet, so take the last line.
+plugin_version_kind() {
   local value
-  value=$(cd "$ROR_REPO_ROOT" && ./gradlew --no-daemon -q isPreReleaseVersion | tail -n 1) || return 1
+  value=$(cd "$ROR_REPO_ROOT" && ./gradlew --no-daemon -q printPluginVersionKind | tail -n 1) || return 1
   case "$value" in
-    true|false) printf '%s\n' "$value" ;;
-    *) ci_log "isPreReleaseVersion must print true or false. It printed '$value'."; return 1 ;;
+    release|pre_release|critical) printf '%s\n' "$value" ;;
+    *) ci_log "printPluginVersionKind must print release, pre_release or critical. It printed '$value'."; return 1 ;;
+  esac
+}
+
+# Prints the name of the plugin deliverable for an ES version, without the extension, for example
+# `readonlyrest-1.74.0_es8.19.26`. Fails when Gradle prints nothing.
+#   $1 ES version
+plugin_artifact_full_name() {
+  local value
+  value=$(cd "$ROR_REPO_ROOT" && ./gradlew --no-daemon -q printPluginArtifactFullName "-PesVersion=$1" | tail -n 1) || return 1
+  [ -n "$value" ] || { ci_log "printPluginArtifactFullName printed nothing."; return 1; }
+  printf '%s\n' "$value"
+}
+
+# Prints `true` when the S3 store holds at least one object whose key starts with $1, else `false`.
+# $1 is relative to the path prefix of the store $2 (default ARTIFACTS). Any error fails: a caller
+# uses the answer to refuse an overwrite, so an unknown answer must stop it.
+s3_has_objects_with_prefix() {
+  local prefix=$1 store=${2:-ARTIFACTS}
+  local prefix_var="ROR_S3_PATH_${store}" path_prefix bucket endpoint response key_count
+  path_prefix="${!prefix_var-}"
+  [ -n "$path_prefix" ] && path_prefix="${path_prefix%/}/"
+  bucket="${ROR_S3_BUCKET:-beshu}"
+  endpoint="${ROR_S3_ENDPOINT_URL:-https://s3.amazonaws.com/}"
+  response=$(curl -sS --fail-with-body --max-time 60 --retry 3 \
+      --aws-sigv4 "aws:amz:${ROR_S3_REGION:-us-east-1}:s3" \
+      --user "${ROR_S3_ACCESS_KEY_ID:?}:${ROR_S3_SECRET_ACCESS_KEY:?}" \
+      --get --data "list-type=2" --data "max-keys=1" --data-urlencode "prefix=${path_prefix}${prefix}" \
+      "${endpoint%/}/${bucket}") || { ci_log "Cannot list the S3 keys under ${path_prefix}${prefix}: $response"; return 1; }
+  key_count=$(sed -n 's:.*<KeyCount>\([0-9][0-9]*\)</KeyCount>.*:\1:p' <<< "$response")
+  case "$key_count" in
+    0) echo false ;;
+    [1-9]*) echo true ;;
+    *) ci_log "The S3 list answer under ${path_prefix}${prefix} has no KeyCount: $response"; return 1 ;;
   esac
 }
 

@@ -15,6 +15,7 @@ on:
         description: >-
           Type the pluginVersion from gradle.properties, exactly. The run stops if it does not match
           the branch you launched from. This is the only guard against an accidental release.
+          A release runs from master. An X.Y.Z-criticalN version runs from master or develop.
         required: true
         type: string
 
@@ -43,11 +44,12 @@ env:
 jobs:
 
   # ── RELEASE_SETUP ─────────────────────────────────────────────────────────
-  # May this run publish, and from which branch?
+  # May this run publish, and from which branch? A copy of this repo never publishes automatically.
   release_setup:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
+        github.repository_owner == 'sscarduzio' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.conclusion == 'success'
       )
@@ -116,35 +118,8 @@ jobs:
 
           MAJORS=$(es_majors_matrix) || { echo "::error::cannot derive the ES majors."; exit 1; }
 
-          IS_PRE=$(is_pre_release_version) || { echo "::error::cannot tell if this is a pre-release."; exit 1; }
-
-          if [ "$RELEASE_BRANCH" = master ] && [ "$IS_PRE" = true ]; then
-            echo "::error::master carries the pre-release version $(gradle_property pluginVersion)."
-            exit 1
-          fi
-
-          if [ "$RELEASE_BRANCH" = master ]; then
-            PUBLISH=release
-          elif [ "$IS_PRE" = true ]; then
-            PUBLISH=pre_release
-          else
-            PUBLISH=none
-          fi
-
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            case "$PUBLISH" in
-              release)
-                ;;
-              pre_release)
-                echo "::error::$RELEASE_BRANCH carries a pre-release. A pre-release publishes from CI only."
-                exit 1
-                ;;
-              none)
-                echo "::error::$RELEASE_BRANCH carries $(gradle_property pluginVersion), which publishes nothing. A release runs from master."
-                exit 1
-                ;;
-            esac
-          fi
+          source ci/publish-ror-plugins.sh
+          PUBLISH=$(publish_plan "$GITHUB_EVENT_NAME" "$RELEASE_BRANCH")
 
           {
             echo "majors_matrix=$MAJORS"
@@ -156,12 +131,13 @@ jobs:
             echo "Publishes: $PUBLISH"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ── UPLOAD_PRE_ROR (pre-release versions, automatic path only) ────────────
-  upload_pre_ror:
+  # ── S3_PLUGINS_UPLOAD (pre-release on the automatic path, critical on the manual path) ──
+  # Both upload the zips to S3 only: no tag, no Docker image.
+  s3_plugins_upload:
     needs: [ release_setup, discover ]
     if: >-
-      needs.discover.outputs.publish == 'pre_release' &&
-      github.event_name == 'workflow_run'
+      (github.event_name == 'workflow_run' && needs.discover.outputs.publish == 'pre_release') ||
+      (github.event_name == 'workflow_dispatch' && needs.discover.outputs.publish == 'critical')
     runs-on: &self_hosted_runner ${{ fromJSON(vars.ES_PUBLISH_RUNS_ON || '["self-hosted","Linux","X64"]') }}
     container: *toolchains_container
     timeout-minutes: 600
@@ -174,9 +150,9 @@ jobs:
         with: { ref: "${{ env.RELEASE_SHA }}", fetch-depth: 1, persist-credentials: false }
       - name: Free host disk
         run: ci/free-host-disk.sh
-      - name: upload_pre_plugins
+      - name: s3_plugins_upload
         env:
-          ROR_TASK: upload_pre_plugins
+          ROR_TASK: s3_plugins_upload
           ES_MAJOR: ${{ matrix.ES_MAJOR }}
           ROR_S3_ENDPOINT_URL: ${{ vars.ROR_S3_ENDPOINT_URL }}
           ROR_S3_REGION: ${{ vars.ROR_S3_REGION }}

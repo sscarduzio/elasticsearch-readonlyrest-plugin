@@ -56,7 +56,7 @@ list_es_module_versions() {
 }
 
 # Prints the versions from $3.. that still need publishing, one per line. It leaves out a version
-# whose tag the file $2 holds. An empty file keeps every version, which is what upload_pre hands
+# whose tag the file $2 holds. An empty file keeps every version, which is what s3_plugins_upload hands
 # over: that mode writes no tag.
 #   $1 ror_version  $2 file of origin tags  $3.. versions
 pending_versions() {
@@ -92,9 +92,9 @@ is_base_version() {
 
 # Verifies bytecode reuse, builds the zip of each base version, then repackages and publishes every
 # ES version from the base zip of its group. Release mode leaves out a version origin already tagged.
-# It builds the base zips all the same, because a repackage starts from them. upload_pre publishes
+# It builds the base zips all the same, because a repackage starts from them. s3_plugins_upload publishes
 # every version.
-#   $1 mode (upload_pre|release)  $2 ror_version  $3 module
+#   $1 mode (s3_plugins_upload|release)  $2 ror_version  $3 module
 publish_module() {
   local mode=$1 ror_version=$2 module=$3
   local dist_dir="${module}/build/distributions"
@@ -245,18 +245,79 @@ publish_version_artifacts() {
   return 0
 }
 
+# Prints one of `release`, `pre_release`, `critical` or `none`. Fails, with a GitHub error on
+# standard error, when a manual run has nothing to publish, a branch carries a wrong version, or
+# the version has no kind. Only master and develop reach it.
+#   $1 event (workflow_dispatch|workflow_run)  $2 branch
+#
+# A manual run (workflow_dispatch) publishes what it was asked for, or fails. A CI run
+# (workflow_run) publishes what the branch holds, or nothing.
+publish_plan() {
+  if [ "$#" -ne 2 ]; then
+    echo "::error::Usage: publish_plan <event> <branch>" >&2
+    return 1
+  fi
+  local event=$1 branch=$2 kind
+  kind=$(plugin_version_kind) || { echo "::error::cannot tell the kind of the version." >&2; return 1; }
+
+  case "$event:$kind:$branch" in
+    *:pre_release:master)
+      echo "::error::master carries a pre-release version. See docs/dev/branching.md." >&2
+      return 1 ;;
+
+    workflow_dispatch:release:master)  echo release ;;
+    workflow_dispatch:release:develop)
+      echo "::error::develop carries a release version, which publishes nothing from there. A release runs from master." >&2
+      return 1 ;;
+    workflow_dispatch:pre_release:develop)
+      echo "::error::develop carries a pre-release. A pre-release publishes from CI only." >&2
+      return 1 ;;
+    workflow_dispatch:critical:master | workflow_dispatch:critical:develop) echo critical ;;
+
+    workflow_run:release:master)       echo release ;;
+    workflow_run:release:develop)      echo none ;;
+    workflow_run:pre_release:develop)  echo pre_release ;;
+    workflow_run:critical:master | workflow_run:critical:develop) echo none ;;
+
+    *)
+      echo "::error::No plan for the event '$event', the version kind '$kind' and the branch '$branch'." >&2
+      return 1 ;;
+  esac
+}
+
+# Returns 1 when a critical version must not publish: its zips are in S3 already, or S3 cannot say.
+# A critical version has no tag, so S3 is the only record of a publish, and a broken version ships as
+# the next criticalN. The prefix names this ES major, so a leg never sees the zips of another leg.
+#   $1 ror_version  $2 es major
+refuse_published_critical_version() {
+  local ror_version=$1 es_major=$2 kind artifact_name exists
+  kind=$(plugin_version_kind) || return 1
+  [ "$kind" = critical ] || return 0
+  artifact_name=$(plugin_artifact_full_name "$es_major") || return 1
+  # The dot ends the major: es1 never matches the zips of es10.
+  exists=$(s3_has_objects_with_prefix "${ror_version}/${artifact_name}.") || return 1
+  if [ "$exists" != false ]; then
+    ci_log "S3 already holds the ES ${es_major}.x zips of ${ror_version}. Bump the criticalN number."
+    return 1
+  fi
+}
+
 # Drives all ES modules in a generation through the publish flow. A module that fails is built up
 # to 3 times in total. A failed S3 upload is the exception: the uploader already retried it, and a
 # new build does not change the answer of the storage.
-# Usage: publish_es_major <es major> <upload_pre|release>
+# Usage: publish_es_major <es major> <s3_plugins_upload|release>
 publish_es_major() {
   if [ "$#" -ne 2 ]; then
-    ci_log "Usage: publish_es_major <es major> <upload_pre|release>"
+    ci_log "Usage: publish_es_major <es major> <s3_plugins_upload|release>"
     return 1
   fi
   local es_major=$1 mode=$2
   local ror_version
   ror_version=$(gradle_property pluginVersion) || return 1
+
+  if [ "$mode" = "s3_plugins_upload" ]; then
+    refuse_published_critical_version "$ror_version" "$es_major" || return 1
+  fi
 
   export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 1704067200)}"
 
