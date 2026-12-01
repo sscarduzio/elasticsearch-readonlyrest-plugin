@@ -70,12 +70,12 @@ RUN GH_DIR="gh_${GH_CLI_VERSION}_linux_${TARGETARCH}" \
  && rm -rf /tmp/gh.tar.gz "/tmp/${GH_DIR}" \
  && gh --version
 
-# Docker CLIENT only: UPLOAD_ZIPS_ROR/RELEASE_ROR run `docker login` / `publishEsRorDockerImage`
+# Docker CLIENT only: S3_PLUGINS_UPLOAD/RELEASE_ROR run `docker login` / `publishEsRorDockerImage`
 # from inside this container and talk to the runner host's Docker daemon over the bind-mounted
 # /var/run/docker.sock.
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 # buildx CLI plugin: RELEASE_ROR's `prepareMultiplatformBuilder` Gradle task and ci-lib.sh's
-# `retag_dev_image` (UPLOAD_ZIPS_ROR) call `docker buildx`. The plain docker binary above does NOT
+# `retag_dev_image` (S3_PLUGINS_UPLOAD) call `docker buildx`. The plain docker binary above does NOT
 # bundle it, so without this the release fails with "docker: 'buildx' is not a docker command".
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 RUN docker --version && docker buildx version

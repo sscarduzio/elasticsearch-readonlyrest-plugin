@@ -11,7 +11,7 @@ Jobs that need a self-hosted runner:
 
 | Workflow | Job | Shape |
 |---|---|---|
-| `release.yml` | `upload_zips_ror` | 4-leg matrix, pre-release only |
+| `release.yml` | `s3_plugins_upload` | 4-leg matrix, pre-release only |
 | `release.yml` | `release_ror` | 4-leg matrix, release only |
 | `release.yml` | `publish_mvn` | short, in parallel with `release_ror` |
 
@@ -117,7 +117,7 @@ gh api repos/sscarduzio/elasticsearch-readonlyrest-plugin/actions/runners \
   (`ci/runner-detect.sh`) reads `RUNNER_ENVIRONMENT`, which GitHub sets to `self-hosted` here and
   which reaches a `container:` job. Every prune then drops to dangling layers and build cache. A
   full sweep would kill the Kibana runners' in-flight ELK stacks. Nothing to provision.
-- Three runners, and `release_ror` / `upload_zips_ror` keep `max-parallel: 2`, so the legs that run
+- Three runners, and `release_ror` / `s3_plugins_upload` keep `max-parallel: 2`, so the legs that run
   for hours take two slots at most. `publish_mvn` needs only `discover`, so a master release can
   hold the third as well while it publishes to Sonatype. Outside that window the third slot serves
   the pre-build that two repos wait on.

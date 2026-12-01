@@ -56,7 +56,7 @@ list_es_module_versions() {
 }
 
 # Prints the versions from $3.. that still need publishing, one per line. It leaves out a version
-# whose tag the file $2 holds. An empty file keeps every version, which is what upload_zips hands
+# whose tag the file $2 holds. An empty file keeps every version, which is what s3_plugins_upload hands
 # over: that mode writes no tag.
 #   $1 ror_version  $2 file of origin tags  $3.. versions
 pending_versions() {
@@ -92,9 +92,9 @@ is_base_version() {
 
 # Verifies bytecode reuse, builds the zip of each base version, then repackages and publishes every
 # ES version from the base zip of its group. Release mode leaves out a version origin already tagged.
-# It builds the base zips all the same, because a repackage starts from them. upload_zips publishes
+# It builds the base zips all the same, because a repackage starts from them. s3_plugins_upload publishes
 # every version.
-#   $1 mode (upload_zips|release)  $2 ror_version  $3 module
+#   $1 mode (s3_plugins_upload|release)  $2 ror_version  $3 module
 publish_module() {
   local mode=$1 ror_version=$2 module=$3
   local dist_dir="${module}/build/distributions"
@@ -263,17 +263,17 @@ refuse_published_critical_version() {
 # Drives all ES modules in a generation through the publish flow. A module that fails is built up
 # to 3 times in total. A failed S3 upload is the exception: the uploader already retried it, and a
 # new build does not change the answer of the storage.
-# Usage: publish_es_major <es major> <upload_zips|release>
+# Usage: publish_es_major <es major> <s3_plugins_upload|release>
 publish_es_major() {
   if [ "$#" -ne 2 ]; then
-    ci_log "Usage: publish_es_major <es major> <upload_zips|release>"
+    ci_log "Usage: publish_es_major <es major> <s3_plugins_upload|release>"
     return 1
   fi
   local es_major=$1 mode=$2
   local ror_version
   ror_version=$(gradle_property pluginVersion) || return 1
 
-  if [ "$mode" = "upload_zips" ]; then
+  if [ "$mode" = "s3_plugins_upload" ]; then
     refuse_published_critical_version "$ror_version" "$es_major" || return 1
   fi
 

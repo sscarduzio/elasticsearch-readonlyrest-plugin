@@ -120,36 +120,8 @@ jobs:
 
           KIND=$(plugin_version_kind) || { echo "::error::cannot tell the kind of the version."; exit 1; }
 
-          if [ "$RELEASE_BRANCH" = master ] && [ "$KIND" = pre_release ]; then
-            echo "::error::master carries the pre-release version $(gradle_property pluginVersion)."
-            exit 1
-          fi
-
-          # A critical version publishes only on the manual path. The branch guard above limits it to master or develop.
-          if [ "$KIND" = critical ]; then
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then PUBLISH=critical; else PUBLISH=none; fi
-          elif [ "$RELEASE_BRANCH" = master ]; then
-            PUBLISH=release
-          elif [ "$KIND" = pre_release ]; then
-            PUBLISH=pre_release
-          else
-            PUBLISH=none
-          fi
-
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            case "$PUBLISH" in
-              release|critical)
-                ;;
-              pre_release)
-                echo "::error::$RELEASE_BRANCH carries a pre-release. A pre-release publishes from CI only."
-                exit 1
-                ;;
-              none)
-                echo "::error::$RELEASE_BRANCH carries $(gradle_property pluginVersion), which publishes nothing. A release runs from master."
-                exit 1
-                ;;
-            esac
-          fi
+          source ci/publish-plan.sh
+          PUBLISH=$(publish_plan "$GITHUB_EVENT_NAME" "$RELEASE_BRANCH" "$KIND")
 
           {
             echo "majors_matrix=$MAJORS"
@@ -161,14 +133,14 @@ jobs:
             echo "Publishes: $PUBLISH"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ── UPLOAD_ZIPS_ROR (pre-release on the automatic path, critical on the manual path) ──
+  # ── S3_PLUGINS_UPLOAD (pre-release on the automatic path, critical on the manual path) ──
   # Both upload the zips to S3 only: no tag, no Docker image. publish_es_major refuses a critical
   # version whose zips S3 already holds.
-  upload_zips_ror:
+  s3_plugins_upload:
     needs: [ release_setup, discover ]
     if: >-
-      (needs.discover.outputs.publish == 'pre_release' && github.event_name == 'workflow_run') ||
-      needs.discover.outputs.publish == 'critical'
+      (github.event_name == 'workflow_run' && needs.discover.outputs.publish == 'pre_release') ||
+      (github.event_name == 'workflow_dispatch' && needs.discover.outputs.publish == 'critical')
     runs-on: &self_hosted_runner ${{ fromJSON(vars.ES_PUBLISH_RUNS_ON || '["self-hosted","Linux","X64"]') }}
     container: *toolchains_container
     timeout-minutes: 600
@@ -181,9 +153,9 @@ jobs:
         with: { ref: "${{ env.RELEASE_SHA }}", fetch-depth: 1, persist-credentials: false }
       - name: Free host disk
         run: ci/free-host-disk.sh
-      - name: upload_zips_plugins
+      - name: s3_plugins_upload
         env:
-          ROR_TASK: upload_zips_plugins
+          ROR_TASK: s3_plugins_upload
           ES_MAJOR: ${{ matrix.ES_MAJOR }}
           ROR_S3_ENDPOINT_URL: ${{ vars.ROR_S3_ENDPOINT_URL }}
           ROR_S3_REGION: ${{ vars.ROR_S3_REGION }}
