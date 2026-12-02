@@ -164,6 +164,7 @@ jobs:
           IS_PR_DRAFT: ${{ github.event.pull_request.draft == true }}
           IS_MERGE_BACK: ${{ needs.ci_setup.outputs.is_merge_back }}
           MANUAL_RUN_ACTION: ${{ needs.ci_setup.outputs.manual_action }}
+          IS_OFFICIAL_REPO: ${{ github.repository_owner == 'sscarduzio' }}
         run: |
           set -e
           source ci/ci-lib.sh
@@ -205,6 +206,9 @@ jobs:
           if ! is_action_selected run_all_tests_on_windows; then
             WINDOWS='[]'
           elif [ "$IS_PR_DRAFT" = "true" ]; then
+            WINDOWS='[]'
+          elif [ "$IS_OFFICIAL_REPO" != "true" ] && ! is_action_chosen run_all_tests_on_windows; then
+            # A copy of the repo pays for Windows minutes, so it runs them only on a manual choice.
             WINDOWS='[]'
           elif [ "$IS_MERGE_BACK" = "true" ]; then
             WINDOWS=$(read_modules win_it_pr_ready)

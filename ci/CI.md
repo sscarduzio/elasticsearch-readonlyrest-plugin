@@ -122,6 +122,10 @@ that rule as one `case` over the three (it asks the version kind itself), and `c
 | `develop` or `master` (manual run) | `X.Y.Z-criticalN` | `critical` | `s3_plugins_upload` |
 | `develop` or `master` (CI run) | `X.Y.Z-criticalN` | `none` | none |
 
+A copy of the repo (any owner but `sscarduzio`) publishes only `X.Y.Z-criticalN`: `release_setup` skips its
+CI runs, and `publish_plan` fails a manual run of any other version. A copy also skips `it_windows`
+unless the manual action `run_all_tests_on_windows` asks for it.
+
 One output, not a version flag plus a branch flag, because every job needs both halves and two
 flags let a job read one of them. The last row is the merge-back: it hands `develop` master's
 `gradle.properties`, so `develop` carries a release version until the next `-pre` bump, and those
