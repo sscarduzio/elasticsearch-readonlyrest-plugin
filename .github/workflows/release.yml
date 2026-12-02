@@ -119,7 +119,7 @@ jobs:
           MAJORS=$(es_majors_matrix) || { echo "::error::cannot derive the ES majors."; exit 1; }
 
           source ci/publish-ror-plugins.sh
-          PUBLISH=$(publish_plan "$GITHUB_EVENT_NAME" "$RELEASE_BRANCH")
+          PUBLISH=$(publish_plan "$GITHUB_EVENT_NAME" "$RELEASE_BRANCH" "$GITHUB_REPOSITORY_OWNER")
 
           {
             echo "majors_matrix=$MAJORS"
