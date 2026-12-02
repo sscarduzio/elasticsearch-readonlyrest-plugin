@@ -149,6 +149,7 @@ jobs:
       it_linux_matrix:   ${{ steps.matrices.outputs.linux }}
       it_windows_matrix: ${{ steps.matrices.outputs.windows }}
       e2e_matrix:        ${{ steps.matrices.outputs.e2e }}
+      e2e_mode:          ${{ steps.matrices.outputs.e2e_mode }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { fetch-depth: 1, persist-credentials: false }
@@ -230,18 +231,22 @@ jobs:
             E2E=$(read_modules e2e_full)
           fi
 
+          # A copy of the repo pays for its runners, so the free runners of the e2e repo run its suite.
+          if [ "$IS_OFFICIAL_REPO" = "true" ]; then E2E_MODE=in-place; else E2E_MODE=delegated; fi
+
           {
             echo "build=$MAJORS"
             echo "linux=$(as_matrix ES_MODULE "$LINUX")"
             echo "windows=$(as_matrix ES_MODULE "$WINDOWS")"
             echo "e2e=$(as_matrix ES_MODULE "$E2E")"
+            echo "e2e_mode=$E2E_MODE"
           } >> "$GITHUB_OUTPUT"
 
           {
             echo "ES majors: $MAJORS"
             echo "Linux IT: $LINUX"
             echo "Windows IT: $WINDOWS"
-            echo "E2E: $E2E"
+            echo "E2E: $E2E ($E2E_MODE)"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ── OPTIONAL_CHECKS: CVE ───────────────────────────────────────────────────
@@ -624,19 +629,21 @@ jobs:
   # ── E2E_TESTS (docker env) ────────────────────────────────────────────────
   # Cypress e2e suite, one job per module. Both dev images are already in the registry:
   # e2e_order_kbn_images checked the ROR KBN one, e2e_build_es_images published the ROR ES one.
-  # Each job starts the stack and runs the suite. See ci/e2e-tests-lib.sh.
+  # in-place: the job starts the stack and runs the suite. delegated: the e2e repo runs it, and the
+  # job waits. See ci/e2e-tests-lib.sh.
   e2e_tests:
     name: e2e_${{ matrix.ES_MODULE }}
     needs: [ ci_setup, discover, e2e_order_kbn_images, e2e_build_es_images ]
     # Same reason as it_linux.
     if: needs.discover.outputs.e2e_matrix != '{"include":[]}'
-    runs-on: ${{ fromJSON(vars.ES_CI_RUNS_ON || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(needs.discover.outputs.e2e_mode == 'delegated' && (vars.ES_LIGHT_RUNS_ON || '["ubuntu-latest"]') || (vars.ES_CI_RUNS_ON || '["ubuntu-latest"]')) }}
     timeout-minutes: 120
     # The one Linux job with no container: Cypress reads the ports the compose stack of the e2e repo
     # publishes on the HOST, and the localhost of a job container is not the host. The image also
     # holds no node, yarn or Cypress browser.
     env:
       E2E_ELK_VERSION: ${{ fromJSON(needs.e2e_order_kbn_images.outputs.elk_version_by_module)[matrix.ES_MODULE] }}
+      E2E_EXECUTION_MODE: ${{ needs.discover.outputs.e2e_mode }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.discover.outputs.e2e_matrix) }}
@@ -649,8 +656,10 @@ jobs:
           id: e2e_${{ matrix.ES_MODULE }}
 
       - name: Free host disk
+        if: env.E2E_EXECUTION_MODE == 'in-place'
         run: ci/free-host-disk.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: env.E2E_EXECUTION_MODE == 'in-place'
         with: { node-version: '24.11.0' }
       - name: run_e2e_tests
         env:
@@ -669,7 +678,9 @@ jobs:
         run: |
           set -e
            # The e2e repo pins yarn in "packageManager". Corepack reads and uses that.
-          corepack enable
+          if [ "$E2E_EXECUTION_MODE" = in-place ]; then corepack enable; fi
+          # The delegated mode adds the run link and the per-spec table of the e2e repo run here.
+          export ROR_RUN_SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
           echo "[E2E_TESTS] executing ROR_TASK = $ROR_TASK for module $E2E_ES_MODULE"
           source ci/configure-docker.sh
           with_configured_docker ci/run-pipeline.sh
@@ -681,8 +692,9 @@ jobs:
           if [ -n "${E2E_TESTS_DIR:-}" ] && [ -f "$SUMMARY" ]; then
             cat "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"
           fi
+      # A delegated run keeps its reports in the e2e repo run.
       - name: Upload Cypress artifacts to S3 on failure
-        if: failure()
+        if: failure() && env.E2E_EXECUTION_MODE == 'in-place'
         continue-on-error: true
         env:
           ROR_S3_ENDPOINT_URL: ${{ vars.ROR_S3_ENDPOINT_URL }}

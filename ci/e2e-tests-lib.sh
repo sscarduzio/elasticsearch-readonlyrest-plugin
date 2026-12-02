@@ -27,6 +27,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/log.sh"
 E2E_TESTS_REPO="https://github.com/beshu-tech/readonlyrest-e2e-tests.git"
 # Path to the shared helpers in the e2e tests clone.
 E2E_PREBUILD_IMAGES_LIB="ci/prebuild-images-lib.sh"
+# Path to the helpers that start the suite in the e2e repo (the delegated mode), in the clone.
+E2E_TARGETED_LIB="ci/targeted-e2e-lib.sh"
 # The script of the e2e repo that checks out its branch for our branches.
 E2E_CHECKOUT_BRANCH="ci/checkout-matching-branch.sh"
 
@@ -276,10 +278,35 @@ run_e2e_against_dev_images() {
   )
 }
 
+# The delegated mode of run_e2e_tests: the e2e repo runs the suite against this run's dev images,
+# and this function waits for that run. The helpers come from the e2e tests clone, because that repo
+# owns the workflow they start.
+run_e2e_in_e2e_repo() {
+  if [ "$#" -ne 5 ]; then
+    ci_log "Usage: run_e2e_in_e2e_repo <e2e tests dir> <elk version> <target branch> <fallback branch> <run tag>"
+    return 1
+  fi
+
+  local E2E_DIR=$1
+  if [ ! -f "$E2E_DIR/$E2E_TARGETED_LIB" ]; then
+    ci_log "The e2e tests clone has no $E2E_TARGETED_LIB. The delegated mode needs it."
+    rm -rf "$E2E_DIR"
+    return 3
+  fi
+  # shellcheck source=/dev/null
+  source "$E2E_DIR/$E2E_TARGETED_LIB" || { rm -rf "$E2E_DIR"; return 3; }
+  rm -rf "$E2E_DIR"
+  dispatch_targeted_e2e_run "$2" "$3" "$4" "$5"
+}
+
 # Clones the e2e repo and runs the suite. Call it one time for each ELK version.
 #
 # Both dev images must already be in the registry: order_e2e_kbn_images waited for the ROR KBN one,
 # and build_e2e_es_image published the ROR ES one.
+# E2E_EXECUTION_MODE selects where the suite runs:
+#   in-place (default) — this host starts the stack and runs the suite.
+#   delegated          — the e2e repo runs it, and this function waits for that run. Needs
+#                        ROR_GH_TOKEN with actions:write on the e2e repo.
 # Args: <elk version> <target branch> <fallback branch> <build id>
 #   elk version     — ELK version to test (X.Y.Z)
 #   target branch   — branch of this change
@@ -306,9 +333,21 @@ run_e2e_tests() {
 
   ci_log "Running the e2e tests: ELK $ELK_VERSION, run tag $RUN_TAG."
 
-  # Clone the e2e repo for the test runner.
+  case "${E2E_EXECUTION_MODE:-in-place}" in
+    in-place | delegated) ;;
+    *)
+      ci_log "E2E_EXECUTION_MODE is '$E2E_EXECUTION_MODE'. Expected 'in-place' or 'delegated'."
+      return 2 ;;
+  esac
+
+  # Clone the e2e repo for the test runner, or for the helpers of the delegated mode.
   local E2E_DIR
   E2E_DIR=$(clone_e2e_tests_repo "$TARGET_BRANCH" "$FALLBACK_BRANCH") || return $?
+
+  if [ "${E2E_EXECUTION_MODE:-in-place}" = delegated ]; then
+    run_e2e_in_e2e_repo "$E2E_DIR" "$ELK_VERSION" "$TARGET_BRANCH" "$FALLBACK_BRANCH" "$RUN_TAG"
+    return $?
+  fi
 
   # Publish the path of the clone, so the caller can collect the results from it. Under GitHub
   # Actions only; a local run reads the path from the log.

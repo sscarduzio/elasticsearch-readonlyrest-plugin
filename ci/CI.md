@@ -12,8 +12,8 @@ shared `CI_RUNS_ON`, `LIGHT_RUNS_ON` and the others of `readonlyrest_kbn` into t
 
 | Variable | Default | Jobs |
 |---|---|---|
-| `ES_LIGHT_RUNS_ON` | `["ubuntu-latest"]` | `ci_setup`, `toolchains_verify`, `discover`, `e2e_order_kbn_images`, `release_setup`, the `discover` of `release.yml`, the `plan` and `cleanup` jobs of `build-toolchains-image.yml`, and the small workflows (`pr-conventions`, `claude`, `claude-code-review`, `flake-ledger`, `actionstrings_gen`, `verify-publish-credentials`) |
-| `ES_CI_RUNS_ON` | `["ubuntu-latest"]` | `optional_checks`, `required_checks`, `unit_tests_linux`, `it_linux`, `e2e_build_es_images`, `e2e_tests`, `build_ror` |
+| `ES_LIGHT_RUNS_ON` | `["ubuntu-latest"]` | `ci_setup`, `toolchains_verify`, `discover`, `e2e_order_kbn_images`, `e2e_tests` (delegated mode), `release_setup`, the `discover` of `release.yml`, the `plan` and `cleanup` jobs of `build-toolchains-image.yml`, and the small workflows (`pr-conventions`, `claude`, `claude-code-review`, `flake-ledger`, `actionstrings_gen`, `verify-publish-credentials`) |
+| `ES_CI_RUNS_ON` | `["ubuntu-latest"]` | `optional_checks`, `required_checks`, `unit_tests_linux`, `it_linux`, `e2e_build_es_images`, `e2e_tests` (in-place mode), `build_ror` |
 | `ES_WINDOWS_RUNS_ON` | `["windows-2025"]` | `it_windows`, `unit_tests_windows` |
 | `ES_PUBLISH_RUNS_ON` | `["self-hosted","Linux","X64"]` | `s3_plugins_upload`, `release_ror`, `publish_mvn` |
 | `ES_PUBLISH_RUNS_ON` | `["ubuntu-latest"]` | `mirror-es-libs.yml`, `publish-pre-builds.yml` |
@@ -124,7 +124,8 @@ that rule as one `case` over the three (it asks the version kind itself), and `c
 
 A copy of the repo (any owner but `sscarduzio`) publishes only `X.Y.Z-criticalN`: `release_setup` skips its
 CI runs, and `publish_plan` fails a manual run of any other version. A copy also skips `it_windows`
-unless the manual action `run_all_tests_on_windows` asks for it.
+unless the manual action `run_all_tests_on_windows` asks for it, and its `e2e_tests` legs use the
+delegated mode (see [E2E tests](#e2e-tests)).
 
 One output, not a version flag plus a branch flag, because every job needs both halves and two
 flags let a job read one of them. The last row is the merge-back: it hands `develop` master's
@@ -439,8 +440,13 @@ discover                       publish the e2e module matrix
   so the sha-frozen-image skip still applies. It builds for `linux/amd64` only, the platform of the
   `e2e_tests` runner (`ROR_CUSTOM_DOCKER_PLATFORMS`). The skip reuses an image only when it holds
   every platform of the build.
-- `e2e_tests` runs once per version, in parallel. Both images exist when it starts. It clones the
-  suite, starts the stack and runs Cypress.
+- `e2e_tests` runs once per version, in parallel. Both images exist when it starts. `discover`
+  sets its mode (`E2E_EXECUTION_MODE`):
+  - `in-place` (this repo): it clones the suite, starts the stack and runs Cypress, on `ES_CI_RUNS_ON`.
+  - `delegated` (a copy of the repo): it starts `targeted-e2e-tests.yml` in the e2e repo against the
+    same two images, and waits for that run on `ES_LIGHT_RUNS_ON`. The helpers come from
+    `ci/targeted-e2e-lib.sh` of the e2e clone. The run summary links the e2e run and shows its
+    per-spec table. The Cypress reports stay in that run.
 
 ### Why one job does both the dispatch and the wait
 
