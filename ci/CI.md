@@ -12,8 +12,8 @@ shared `CI_RUNS_ON`, `LIGHT_RUNS_ON` and the others of `readonlyrest_kbn` into t
 
 | Variable | Default | Jobs |
 |---|---|---|
-| `ES_LIGHT_RUNS_ON` | `["ubuntu-latest"]` | `ci_setup`, `toolchains_verify`, `discover`, `e2e_order_kbn_images`, `release_setup`, the `discover` of `release.yml`, the `plan` and `cleanup` jobs of `build-toolchains-image.yml`, and the small workflows (`pr-conventions`, `claude`, `claude-code-review`, `flake-ledger`, `actionstrings_gen`, `verify-publish-credentials`) |
-| `ES_CI_RUNS_ON` | `["ubuntu-latest"]` | `optional_checks`, `required_checks`, `unit_tests_linux`, `it_linux`, `e2e_build_es_images`, `e2e_tests`, `build_ror` |
+| `ES_LIGHT_RUNS_ON` | `["ubuntu-latest"]` | `ci_setup`, `toolchains_verify`, `discover`, `e2e_order_kbn_images`, `e2e_tests` (delegated mode), `release_setup`, the `discover` of `release.yml`, the `plan` and `cleanup` jobs of `build-toolchains-image.yml`, and the small workflows (`pr-conventions`, `claude`, `claude-code-review`, `flake-ledger`, `actionstrings_gen`, `verify-publish-credentials`) |
+| `ES_CI_RUNS_ON` | `["ubuntu-latest"]` | `optional_checks`, `required_checks`, `unit_tests_linux`, `it_linux`, `e2e_build_es_images`, `e2e_tests` (in-place mode), `build_ror` |
 | `ES_WINDOWS_RUNS_ON` | `["windows-2025"]` | `it_windows`, `unit_tests_windows` |
 | `ES_PUBLISH_RUNS_ON` | `["self-hosted","Linux","X64"]` | `s3_plugins_upload`, `release_ror`, `publish_mvn` |
 | `ES_PUBLISH_RUNS_ON` | `["ubuntu-latest"]` | `mirror-es-libs.yml`, `publish-pre-builds.yml` |
@@ -124,7 +124,8 @@ that rule as one `case` over the three (it asks the version kind itself), and `c
 
 A copy of the repo (any owner but `sscarduzio`) publishes only `X.Y.Z-criticalN`: `release_setup` skips its
 CI runs, and `publish_plan` fails a manual run of any other version. A copy also skips `it_windows`
-unless the manual action `run_all_tests_on_windows` asks for it.
+unless the manual action `run_all_tests_on_windows` asks for it, and its `e2e_tests` legs use the
+delegated mode (see [E2E tests](#e2e-tests)).
 
 One output, not a version flag plus a branch flag, because every job needs both halves and two
 flags let a job read one of them. The last row is the merge-back: it hands `develop` master's
@@ -439,8 +440,31 @@ discover                       publish the e2e module matrix
   so the sha-frozen-image skip still applies. It builds for `linux/amd64` only, the platform of the
   `e2e_tests` runner (`ROR_CUSTOM_DOCKER_PLATFORMS`). The skip reuses an image only when it holds
   every platform of the build.
-- `e2e_tests` runs once per version, in parallel. Both images exist when it starts. It clones the
-  suite, starts the stack and runs Cypress.
+- `e2e_tests` runs once per version, in parallel. Both images exist when it starts. The
+  `e2e_execution` output of `discover` gives its mode (`E2E_EXECUTION_MODE`) and its runner, and
+  `run_e2e_tests` in `ci/e2e-tests-lib.sh` selects the function, as in the ROR KBN repo. An unset
+  or unknown mode stops the leg.
+  - `in-place` (this repo), `run_e2e_tests_in_place`: it clones the suite, starts the stack and runs
+    Cypress, on `ES_CI_RUNS_ON`. It adds the per-spec table to the run summary, uploads the Cypress
+    artifacts after a failure, and deletes the clone.
+  - `delegated` (a copy of the repo), `dispatch_e2e_tests`: it starts `targeted-e2e-tests.yml` in the
+    e2e repo against the same two images, and waits for that run on `ES_LIGHT_RUNS_ON`. The helpers
+    come from `ci/targeted-e2e-lib.sh` of the e2e clone. The run summary links the e2e run and shows
+    its per-spec table. The Cypress reports stay in that run.
+
+To run the suite against a local change, run `ci/run-e2e-tests-locally.sh <es module>`, for example
+`ci/run-e2e-tests-locally.sh es94x`. It is the counterpart of `scripts/runE2ETestsLocally.sh` in the
+ROR KBN repo (`run_e2e_tests_locally` in both repos):
+
+- The CI toolchains image builds the ROR ES image of the working tree into the local Docker daemon,
+  as this user, and does not push it. The ES Gradle build needs the JDKs of that image.
+- In parallel, the ROR KBN repo builds its ROR KBN image for the name of the current branch
+  (`order_e2e_kbn_images`). It picks its own branch for that name.
+- The suite then runs on this host, as in the in-place mode. The e2e runner uses the local ROR ES
+  image, because the registry has none with its tag.
+
+It needs docker, node with corepack, gh, jq, `ROR_ACTIVATION_KEY`, and `ROR_GH_TOKEN` or a `gh`
+login with `read:packages`. It checks all of them first, and names each one that is missing.
 
 ### Why one job does both the dispatch and the wait
 
@@ -493,8 +517,10 @@ the module, not the ES version, so branch-protection checks survive a version bu
 `<leg>_<module>` shape is used by all three test legs: `it_linux_es94x`, `it_win_es94x`,
 `e2e_es94x`.
 
-On failure the job uploads the Cypress videos and screenshots to the E2E_REPORTS store
-(`ci/upload-cypress-artifacts-to-s3.sh`), under `<prefix>/<date>/build_<run id>/<module>_<elk>/`.
+On failure the in-place mode uploads the Cypress videos and screenshots to the E2E_REPORTS store
+(`upload_e2e_artifacts`, `ci/upload-cypress-artifacts-to-s3.sh`), under
+`<prefix>/<date>/build_<run id>/e2e_<elk>/`, as the ROR KBN repo does. Without `ROR_S3_*` (a local
+run) it uploads nothing.
 S3, not GitHub artifacts: those count against the metered Actions-storage quota. Before the upload
 the script replaces each secret in `SECRETS_TO_REDACT` (one per line; the workflow passes
 `ROR_ENT_ACTIVATION_TOKEN`) with `<redacted>` in text files, and skips a file that still holds

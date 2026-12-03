@@ -148,7 +148,8 @@ jobs:
       build_matrix:      ${{ steps.matrices.outputs.build }}
       it_linux_matrix:   ${{ steps.matrices.outputs.linux }}
       it_windows_matrix: ${{ steps.matrices.outputs.windows }}
-      e2e_matrix:        ${{ steps.matrices.outputs.e2e }}
+      e2e_matrix:        ${{ steps.matrices.outputs.e2e_matrix }}
+      e2e_execution:     ${{ steps.matrices.outputs.e2e_execution }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { fetch-depth: 1, persist-credentials: false }
@@ -165,6 +166,8 @@ jobs:
           IS_MERGE_BACK: ${{ needs.ci_setup.outputs.is_merge_back }}
           MANUAL_RUN_ACTION: ${{ needs.ci_setup.outputs.manual_action }}
           IS_OFFICIAL_REPO: ${{ github.repository_owner == 'sscarduzio' }}
+          ES_CI_RUNS_ON: ${{ vars.ES_CI_RUNS_ON || '["ubuntu-latest"]' }}
+          ES_LIGHT_RUNS_ON: ${{ vars.ES_LIGHT_RUNS_ON || '["ubuntu-latest"]' }}
         run: |
           set -e
           source ci/ci-lib.sh
@@ -230,18 +233,29 @@ jobs:
             E2E=$(read_modules e2e_full)
           fi
 
+          if [ "$IS_OFFICIAL_REPO" = "true" ]; then
+            E2E_EXECUTION_MODE=in-place
+            E2E_RUNS_ON=$ES_CI_RUNS_ON
+          else
+            E2E_EXECUTION_MODE=delegated
+            E2E_RUNS_ON=$ES_LIGHT_RUNS_ON
+          fi
+          E2E_EXECUTION=$(jq -cn --arg mode "$E2E_EXECUTION_MODE" --argjson runs_on "$E2E_RUNS_ON" \
+            '{mode: $mode, runs_on: $runs_on}')
+
           {
             echo "build=$MAJORS"
             echo "linux=$(as_matrix ES_MODULE "$LINUX")"
             echo "windows=$(as_matrix ES_MODULE "$WINDOWS")"
-            echo "e2e=$(as_matrix ES_MODULE "$E2E")"
+            echo "e2e_matrix=$(as_matrix ES_MODULE "$E2E")"
+            echo "e2e_execution=$E2E_EXECUTION"
           } >> "$GITHUB_OUTPUT"
 
           {
             echo "ES majors: $MAJORS"
             echo "Linux IT: $LINUX"
             echo "Windows IT: $WINDOWS"
-            echo "E2E: $E2E"
+            echo "E2E: $E2E ($E2E_EXECUTION_MODE)"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ── OPTIONAL_CHECKS: CVE ───────────────────────────────────────────────────
@@ -624,19 +638,19 @@ jobs:
   # ── E2E_TESTS (docker env) ────────────────────────────────────────────────
   # Cypress e2e suite, one job per module. Both dev images are already in the registry:
   # e2e_order_kbn_images checked the ROR KBN one, e2e_build_es_images published the ROR ES one.
-  # Each job starts the stack and runs the suite. See ci/e2e-tests-lib.sh.
   e2e_tests:
     name: e2e_${{ matrix.ES_MODULE }}
     needs: [ ci_setup, discover, e2e_order_kbn_images, e2e_build_es_images ]
     # Same reason as it_linux.
     if: needs.discover.outputs.e2e_matrix != '{"include":[]}'
-    runs-on: ${{ fromJSON(vars.ES_CI_RUNS_ON || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(needs.discover.outputs.e2e_execution).runs_on }}
     timeout-minutes: 120
     # The one Linux job with no container: Cypress reads the ports the compose stack of the e2e repo
     # publishes on the HOST, and the localhost of a job container is not the host. The image also
     # holds no node, yarn or Cypress browser.
     env:
       E2E_ELK_VERSION: ${{ fromJSON(needs.e2e_order_kbn_images.outputs.elk_version_by_module)[matrix.ES_MODULE] }}
+      E2E_EXECUTION_MODE: ${{ fromJSON(needs.discover.outputs.e2e_execution).mode }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.discover.outputs.e2e_matrix) }}
@@ -649,9 +663,15 @@ jobs:
           id: e2e_${{ matrix.ES_MODULE }}
 
       - name: Free host disk
+        if: &in-place-mode env.E2E_EXECUTION_MODE == 'in-place'
         run: ci/free-host-disk.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: *in-place-mode
         with: { node-version: '24.11.0' }
+      # The e2e repo pins yarn in "packageManager". Corepack reads and uses that.
+      - name: Enable corepack
+        if: *in-place-mode
+        run: corepack enable
       - name: run_e2e_tests
         env:
           ROR_TASK: run_e2e_tests
@@ -666,25 +686,6 @@ jobs:
           GHCR_TOKEN: ${{ secrets.ROR_GH_TOKEN }}
           # Do not let corepack ask before it downloads yarn. CI has no operator.
           COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-        run: |
-          set -e
-           # The e2e repo pins yarn in "packageManager". Corepack reads and uses that.
-          corepack enable
-          echo "[E2E_TESTS] executing ROR_TASK = $ROR_TASK for module $E2E_ES_MODULE"
-          source ci/configure-docker.sh
-          with_configured_docker ci/run-pipeline.sh
-      # The e2e repo writes the per-spec table only when the suite ran, on a pass and on a failure.
-      - name: Put the E2E summary on the run summary page
-        if: always()
-        run: |
-          SUMMARY="${E2E_TESTS_DIR:-}/results/e2e-summary.md"
-          if [ -n "${E2E_TESTS_DIR:-}" ] && [ -f "$SUMMARY" ]; then
-            cat "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Upload Cypress artifacts to S3 on failure
-        if: failure()
-        continue-on-error: true
-        env:
           ROR_S3_ENDPOINT_URL: ${{ vars.ROR_S3_ENDPOINT_URL }}
           ROR_S3_REGION: ${{ vars.ROR_S3_REGION }}
           ROR_S3_BUCKET: ${{ vars.ROR_S3_BUCKET }}
@@ -694,14 +695,13 @@ jobs:
           SECRETS_TO_REDACT: ${{ secrets.ROR_ENT_ACTIVATION_TOKEN }}
         run: |
           set -e
-          # Path layout: <PATH_PREFIX>/YYYY-MM-DD/build_<run id>/<module>_<elk>/<videos|screenshots>
-          # Do not hardcode PATH_PREFIX — it is already set. The date sorts reports chronologically.
+          # Path layout: <PATH_PREFIX>/YYYY-MM-DD/build_<run id>/e2e_<elk>/<videos|screenshots>
           BASE="${ROR_S3_PATH_E2E_REPORTS:+${ROR_S3_PATH_E2E_REPORTS%/}/}"
           export ROR_S3_PATH_E2E_REPORTS="${BASE}$(date -u +%Y-%m-%d)/build_${{ github.run_id }}"
-          ci/upload-cypress-artifacts-to-s3.sh \
-            "${E2E_TESTS_DIR:?run_e2e_tests did not publish the e2e clone path}/results" \
-            "${{ matrix.ES_MODULE }}_${E2E_ELK_VERSION:?run_e2e_tests did not publish the ELK version}"
-
+          export ROR_RUN_SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
+          echo "[E2E_TESTS] executing ROR_TASK = $ROR_TASK for module $E2E_ES_MODULE"
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
 
       - name: Host telemetry report
         if: always()
