@@ -5,7 +5,7 @@
 #
 #   order_e2e_kbn_images — order the ROR KBN images from the other repo, and wait for them
 #   build_e2e_es_image   — build the ROR ES image
-#   run_e2e_tests        — run the suite
+#   run_e2e_tests        — run the suite, in the mode that E2E_EXECUTION_MODE selects
 #
 # e2e_elk_version_for_module answers one more question, for a caller that shapes a matrix: the ELK
 # version of one ES module.
@@ -21,8 +21,9 @@
 # This file holds only what belongs to this repo: the ROR ES image and the test suite.
 # Note: docker_image_exists is defined in the shared file and replaces the copy in ci-lib.sh.
 
+_E2E_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=ci/log.sh
-source "$(dirname "${BASH_SOURCE[0]}")/log.sh"
+source "$_E2E_LIB_DIR/log.sh"
 
 E2E_TESTS_REPO="https://github.com/beshu-tech/readonlyrest-e2e-tests.git"
 # Path to the shared helpers in the e2e tests clone.
@@ -246,8 +247,43 @@ build_e2e_es_image() {
   publish_ror_es_prebuild_plugin "$1" "$RUN_TAG"
 }
 
-# Run the Cypress test suite from an already-cloned e2e tests repo, against this run's dev images
-# (ROR ES and ROR KBN with the same run tag).
+# Uploads the Cypress failure artifacts to S3. A failed upload does not change the test result.
+# Usage: upload_e2e_artifacts <e2e tests dir> <elk version>
+upload_e2e_artifacts() {
+  local E2E_DIR=$1
+  local ELK_VERSION=$2
+
+  if [ -z "${ROR_S3_ACCESS_KEY_ID:-}" ]; then
+    ci_log "Skipping the Cypress artifact upload (ROR_S3_* not configured)."
+    return 0
+  fi
+
+  # The e2e repo writes the artifacts under results/. When the stack does not start, Cypress does
+  # not run and results/ does not exist. This message tells that case from an upload that did not run.
+  if [ ! -d "$E2E_DIR/results" ]; then
+    ci_log "No Cypress artifacts under $E2E_DIR/results: the suite failed before it made any."
+    return 0
+  fi
+
+  ci_log "Uploading the Cypress artifacts to S3."
+  "$_E2E_LIB_DIR/upload-cypress-artifacts-to-s3.sh" "$E2E_DIR/results" "e2e_${ELK_VERSION}" || true
+}
+
+# Shows the per-spec table that the e2e runner writes: in the log, and on ROR_RUN_SUMMARY_FILE
+# when it is set.
+# Usage: e2e_show_summary <table file>
+e2e_show_summary() {
+  echo ""
+  cat "$1"
+  # The table only reports a result, so a failed write gives a warning, not an error.
+  if [ -n "${ROR_RUN_SUMMARY_FILE:-}" ]; then
+    cat "$1" >> "$ROR_RUN_SUMMARY_FILE" ||
+      ci_log "WARN: could not write the run summary to $ROR_RUN_SUMMARY_FILE"
+  fi
+}
+
+# Runs the Cypress suite from a clone of the e2e tests repo, against dev images of both plugins.
+# Usage: run_e2e_against_dev_images <e2e tests dir> <elk version> <run tag>
 run_e2e_against_dev_images() {
   if [ "$#" -ne 3 ]; then
     ci_log "Usage: run_e2e_against_dev_images <e2e tests dir> <elk version> <run tag>"
@@ -273,6 +309,7 @@ run_e2e_against_dev_images() {
     apply_limits=true
   fi
   ci_log "Running the e2e tests: ELK $ELK_VERSION, image tag $RUN_TAG (MemTotal=${mem_kb}kB, APPLY_RESOURCE_LIMITS=$apply_limits)."
+  local E2E_EXIT_CODE=0
   (
     cd "$E2E_DIR" || exit 1
     APPLY_RESOURCE_LIMITS="$apply_limits" ./runner.sh \
@@ -282,10 +319,22 @@ run_e2e_against_dev_images() {
       --ror-es "$RUN_TAG" \
       --ror-kbn "$RUN_TAG" \
       --mode dev
-  )
+  ) || E2E_EXIT_CODE=$?
+
+  # The caller deletes the clone, so show the table now.
+  if [ -f "$E2E_DIR/results/e2e-summary.md" ]; then
+    e2e_show_summary "$E2E_DIR/results/e2e-summary.md"
+  fi
+
+  # A failing spec is otherwise unreproducible without a full re-run of this (up to 120 min) job.
+  if [ "$E2E_EXIT_CODE" -ne 0 ]; then
+    upload_e2e_artifacts "$E2E_DIR" "$ELK_VERSION"
+  fi
+
+  return "$E2E_EXIT_CODE"
 }
 
-# Clones the e2e repo and runs the suite on this host: the in-place mode of run_e2e_tests_leg.
+# Clones the e2e repo and runs the suite on this host: the in-place mode of run_e2e_tests.
 #
 # Both dev images must already be in the registry: order_e2e_kbn_images waited for the ROR KBN one,
 # and build_e2e_es_image published the ROR ES one.
@@ -295,9 +344,9 @@ run_e2e_against_dev_images() {
 #   fallback branch — branch this change is based on. The e2e repo picks its branch for the two
 #                     branches.
 #   build id        — names the images to test; see the header
-run_e2e_tests() {
+run_e2e_tests_in_place() {
   if [ "$#" -ne 4 ]; then
-    ci_log "Usage: run_e2e_tests <elk version> <target branch> <fallback branch> <build id>"
+    ci_log "Usage: run_e2e_tests_in_place <elk version> <target branch> <fallback branch> <build id>"
     return 1
   fi
 
@@ -312,21 +361,17 @@ run_e2e_tests() {
 
   local E2E_DIR
   E2E_DIR=$(clone_e2e_tests_repo "$TARGET_BRANCH" "$FALLBACK_BRANCH") || return $?
-
-  # Publish the path of the clone, so the caller can collect the results from it. Under GitHub
-  # Actions only; a local run reads the path from the log.
-  if [ -n "${GITHUB_ENV:-}" ]; then
-    echo "E2E_TESTS_DIR=$E2E_DIR" >> "$GITHUB_ENV"
-  fi
+  # See order_e2e_kbn_images for why the trap goes here, and why the path is expanded now.
+  trap "rm -rf '$E2E_DIR'" EXIT
 
   run_e2e_against_dev_images "$E2E_DIR" "$ELK_VERSION" "$RUN_TAG"
 }
 
-# Runs the suite in the e2e repo: the delegated mode of run_e2e_tests_leg. The e2e repo owns the
+# Runs the suite in the e2e repo: the delegated mode of run_e2e_tests. The e2e repo owns the
 # workflow, so the helpers that dispatch and follow its run come from a clone of that repo:
 # ci/targeted-e2e-lib.sh, dispatch_targeted_e2e_run.
 # Usage: dispatch_e2e_tests <elk version> <target branch> <fallback branch> <build id>
-#   Arguments as for run_e2e_tests.
+#   Arguments as for run_e2e_tests_in_place.
 # Needs: ROR_GH_TOKEN with actions:write on the e2e repo, gh, jq.
 # Returns: 3 when the clone has no helpers. Otherwise the code of dispatch_targeted_e2e_run.
 dispatch_e2e_tests() {
@@ -358,20 +403,19 @@ dispatch_e2e_tests() {
 
 # Entry point for the `e2e_tests` job. Runs the suite for one ELK version against the dev images in
 # the registry. E2E_EXECUTION_MODE selects where the suite runs:
-#   in-place  — this host runs the stack and the suite: run_e2e_tests.
+#   in-place  — this host runs the stack and the suite: run_e2e_tests_in_place.
 #   delegated — the e2e repo runs it, and this leg waits for it: dispatch_e2e_tests.
-# A local run without E2E_EXECUTION_MODE runs in place.
-# Usage: run_e2e_tests_leg <elk version> <target branch> <fallback branch> <build id>
-#   Arguments as for run_e2e_tests.
-# Needs: what the selected mode needs. Returns 1 for an unknown mode.
-run_e2e_tests_leg() {
-  case "${E2E_EXECUTION_MODE:-in-place}" in
+# Usage: run_e2e_tests <elk version> <target branch> <fallback branch> <build id>
+#   Arguments as for run_e2e_tests_in_place.
+# Needs: what the selected mode needs. Returns 1 for an unset or unknown mode.
+run_e2e_tests() {
+  case "${E2E_EXECUTION_MODE:-}" in
     in-place)
-      run_e2e_tests "$@" ;;
+      run_e2e_tests_in_place "$@" ;;
     delegated)
       dispatch_e2e_tests "$@" ;;
     *)
-      ci_log "ERROR: E2E_EXECUTION_MODE is '$E2E_EXECUTION_MODE'. Expected 'in-place' or 'delegated'."
+      ci_log "ERROR: E2E_EXECUTION_MODE is '${E2E_EXECUTION_MODE:-}'. Expected 'in-place' or 'delegated'."
       return 1 ;;
   esac
 }

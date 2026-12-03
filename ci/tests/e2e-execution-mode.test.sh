@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests the E2E_EXECUTION_MODE switch of run_e2e_tests_leg: in-place runs the suite on this host
-# (run_e2e_tests), delegated starts it in the e2e repo through the helpers of the e2e tests clone
-# (dispatch_e2e_tests).
+# Tests the E2E_EXECUTION_MODE switch of run_e2e_tests: in-place runs the suite on this host
+# (run_e2e_tests_in_place), delegated starts it in the e2e repo through the helpers of the e2e tests
+# clone (dispatch_e2e_tests). An unset or unknown mode stops before the clone.
 #
 # The clone and the suite are stubbed: the test needs no network and no Docker.
 
@@ -38,13 +38,13 @@ run_case() {
   : > "$LOG"
   rm -rf "$CLONE"
   local status=0
-  run_e2e_tests_leg 9.1.0 RORDEV-1 develop 321-2 > "$TEST_ROOT/out" 2>&1 || status=$?
+  run_e2e_tests 9.1.0 RORDEV-1 develop 321-2 > "$TEST_ROOT/out" 2>&1 || status=$?
   echo "$status"
 }
 
-test_in_place_is_the_default() {
+test_in_place_runs_the_suite_on_this_host() {
   local status
-  status=$(unset E2E_EXECUTION_MODE; run_case)
+  status=$(E2E_EXECUTION_MODE=in-place run_case)
   [ "$status" = 0 ] || fail "in-place returned $status: $(cat "$TEST_ROOT/out")"
   [ "$(cat "$LOG")" = $'clone RORDEV-1 develop\nin-place '"$CLONE"' 9.1.0 run-321-2' ] || fail "log: $(cat "$LOG")"
 }
@@ -68,18 +68,24 @@ test_delegated_needs_the_helpers_in_the_clone() {
   ! grep -q '^in-place' "$LOG" || fail "ran in place: $(cat "$LOG")"
 }
 
-test_an_unknown_mode_stops_before_the_clone() {
-  local status
-  status=$(E2E_EXECUTION_MODE=remote run_case)
-  [ "$status" = 1 ] || fail "an unknown mode returned $status"
-  grep -qF "ERROR: E2E_EXECUTION_MODE is 'remote'. Expected 'in-place' or 'delegated'." "$TEST_ROOT/out" ||
-    fail "out: $(cat "$TEST_ROOT/out")"
-  [ ! -s "$LOG" ] || fail "calls: $(cat "$LOG")"
+test_an_unset_or_unknown_mode_stops_before_the_clone() {
+  local status mode
+  for mode in '' remote; do
+    if [ -n "$mode" ]; then
+      status=$(E2E_EXECUTION_MODE=$mode run_case)
+    else
+      status=$(unset E2E_EXECUTION_MODE; run_case)
+    fi
+    [ "$status" = 1 ] || fail "mode '$mode' returned $status"
+    grep -qF "ERROR: E2E_EXECUTION_MODE is '$mode'. Expected 'in-place' or 'delegated'." "$TEST_ROOT/out" ||
+      fail "out: $(cat "$TEST_ROOT/out")"
+    [ ! -s "$LOG" ] || fail "mode '$mode' made calls: $(cat "$LOG")"
+  done
 }
 
-test_in_place_is_the_default
+test_in_place_runs_the_suite_on_this_host
 test_delegated_starts_the_suite_in_the_e2e_repo
 test_delegated_needs_the_helpers_in_the_clone
-test_an_unknown_mode_stops_before_the_clone
+test_an_unset_or_unknown_mode_stops_before_the_clone
 
 echo "e2e-execution-mode.test.sh: all tests passed"

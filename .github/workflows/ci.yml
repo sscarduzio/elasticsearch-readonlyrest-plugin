@@ -148,7 +148,7 @@ jobs:
       build_matrix:      ${{ steps.matrices.outputs.build }}
       it_linux_matrix:   ${{ steps.matrices.outputs.linux }}
       it_windows_matrix: ${{ steps.matrices.outputs.windows }}
-      e2e_matrix:        ${{ steps.matrices.outputs.e2e }}
+      e2e_matrix:        ${{ steps.matrices.outputs.e2e_matrix }}
       e2e_execution:     ${{ steps.matrices.outputs.e2e_execution }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -247,7 +247,7 @@ jobs:
             echo "build=$MAJORS"
             echo "linux=$(as_matrix ES_MODULE "$LINUX")"
             echo "windows=$(as_matrix ES_MODULE "$WINDOWS")"
-            echo "e2e=$(as_matrix ES_MODULE "$E2E")"
+            echo "e2e_matrix=$(as_matrix ES_MODULE "$E2E")"
             echo "e2e_execution=$E2E_EXECUTION"
           } >> "$GITHUB_OUTPUT"
 
@@ -688,25 +688,6 @@ jobs:
           GHCR_TOKEN: ${{ secrets.ROR_GH_TOKEN }}
           # Do not let corepack ask before it downloads yarn. CI has no operator.
           COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
-        run: |
-          set -e
-          export ROR_RUN_SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
-          echo "[E2E_TESTS] executing ROR_TASK = $ROR_TASK for module $E2E_ES_MODULE"
-          source ci/configure-docker.sh
-          with_configured_docker ci/run-pipeline.sh
-      # The e2e repo writes the per-spec table only when the suite ran, on a pass and on a failure.
-      - name: Put the E2E summary on the run summary page
-        if: always()
-        run: |
-          SUMMARY="${E2E_TESTS_DIR:-}/results/e2e-summary.md"
-          if [ -n "${E2E_TESTS_DIR:-}" ] && [ -f "$SUMMARY" ]; then
-            cat "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      # A delegated run keeps its reports in the e2e repo run.
-      - name: Upload Cypress artifacts to S3 on failure
-        if: failure() && env.E2E_EXECUTION_MODE == 'in-place'
-        continue-on-error: true
-        env:
           ROR_S3_ENDPOINT_URL: ${{ vars.ROR_S3_ENDPOINT_URL }}
           ROR_S3_REGION: ${{ vars.ROR_S3_REGION }}
           ROR_S3_BUCKET: ${{ vars.ROR_S3_BUCKET }}
@@ -716,14 +697,13 @@ jobs:
           SECRETS_TO_REDACT: ${{ secrets.ROR_ENT_ACTIVATION_TOKEN }}
         run: |
           set -e
-          # Path layout: <PATH_PREFIX>/YYYY-MM-DD/build_<run id>/<module>_<elk>/<videos|screenshots>
-          # Do not hardcode PATH_PREFIX — it is already set. The date sorts reports chronologically.
+          # Path layout: <PATH_PREFIX>/YYYY-MM-DD/build_<run id>/e2e_<elk>/<videos|screenshots>
           BASE="${ROR_S3_PATH_E2E_REPORTS:+${ROR_S3_PATH_E2E_REPORTS%/}/}"
           export ROR_S3_PATH_E2E_REPORTS="${BASE}$(date -u +%Y-%m-%d)/build_${{ github.run_id }}"
-          ci/upload-cypress-artifacts-to-s3.sh \
-            "${E2E_TESTS_DIR:?run_e2e_tests did not publish the e2e clone path}/results" \
-            "${{ matrix.ES_MODULE }}_${E2E_ELK_VERSION:?run_e2e_tests did not publish the ELK version}"
-
+          export ROR_RUN_SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
+          echo "[E2E_TESTS] executing ROR_TASK = $ROR_TASK for module $E2E_ES_MODULE"
+          source ci/configure-docker.sh
+          with_configured_docker ci/run-pipeline.sh
 
       - name: Host telemetry report
         if: always()

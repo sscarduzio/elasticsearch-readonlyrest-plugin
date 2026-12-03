@@ -331,13 +331,8 @@ task_build_e2e_es_image() {
 task_run_e2e_tests() {
   if [ -z "${E2E_ELK_VERSION:-}" ]; then
     E2E_ELK_VERSION=$(e2e_elk_version_for_module "${E2E_ES_MODULE:?neither E2E_ELK_VERSION nor E2E_ES_MODULE is set}")
-    # Publish the version, because a caller that collects the reports names their folder after it.
-    # `if`, not `&&`: outside GitHub Actions a false `&&` would end a `set -e` script with status 1.
-    if [ -n "${GITHUB_ENV:-}" ]; then
-      echo "E2E_ELK_VERSION=$E2E_ELK_VERSION" >> "$GITHUB_ENV"
-    fi
   fi
-  run_e2e_tests_leg \
+  run_e2e_tests \
     "$E2E_ELK_VERSION" \
     "${E2E_TARGET_BRANCH:?E2E_TARGET_BRANCH is not set}" \
     "${E2E_FALLBACK_BRANCH:-}" \

@@ -442,9 +442,11 @@ discover                       publish the e2e module matrix
   every platform of the build.
 - `e2e_tests` runs once per version, in parallel. Both images exist when it starts. The
   `e2e_execution` output of `discover` gives its mode (`E2E_EXECUTION_MODE`) and its runner, and
-  `run_e2e_tests_leg` in `ci/e2e-tests-lib.sh` selects the function, as in the ROR KBN repo:
-  - `in-place` (this repo), `run_e2e_tests`: it clones the suite, starts the stack and runs Cypress,
-    on `ES_CI_RUNS_ON`.
+  `run_e2e_tests` in `ci/e2e-tests-lib.sh` selects the function, as in the ROR KBN repo. An unset
+  or unknown mode stops the leg.
+  - `in-place` (this repo), `run_e2e_tests_in_place`: it clones the suite, starts the stack and runs
+    Cypress, on `ES_CI_RUNS_ON`. It adds the per-spec table to the run summary, uploads the Cypress
+    artifacts after a failure, and deletes the clone.
   - `delegated` (a copy of the repo), `dispatch_e2e_tests`: it starts `targeted-e2e-tests.yml` in the
     e2e repo against the same two images, and waits for that run on `ES_LIGHT_RUNS_ON`. The helpers
     come from `ci/targeted-e2e-lib.sh` of the e2e clone. The run summary links the e2e run and shows
@@ -501,8 +503,10 @@ the module, not the ES version, so branch-protection checks survive a version bu
 `<leg>_<module>` shape is used by all three test legs: `it_linux_es94x`, `it_win_es94x`,
 `e2e_es94x`.
 
-On failure the job uploads the Cypress videos and screenshots to the E2E_REPORTS store
-(`ci/upload-cypress-artifacts-to-s3.sh`), under `<prefix>/<date>/build_<run id>/<module>_<elk>/`.
+On failure the in-place mode uploads the Cypress videos and screenshots to the E2E_REPORTS store
+(`upload_e2e_artifacts`, `ci/upload-cypress-artifacts-to-s3.sh`), under
+`<prefix>/<date>/build_<run id>/e2e_<elk>/`, as the ROR KBN repo does. Without `ROR_S3_*` (a local
+run) it uploads nothing.
 S3, not GitHub artifacts: those count against the metered Actions-storage quota. Before the upload
 the script replaces each secret in `SECRETS_TO_REDACT` (one per line; the workflow passes
 `ROR_ENT_ACTIVATION_TOKEN`) with `<redacted>` in text files, and skips a file that still holds
