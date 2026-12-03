@@ -1,8 +1,7 @@
 #!/bin/bash
 
 # Upload Cypress failure artifacts (videos, screenshots, logs) to S3, so a red e2e job leaves
-# something to look at after its runner is destroyed. upload_e2e_artifacts in ci/e2e-tests-lib.sh
-# calls it after a failed suite.
+# something to look at after its runner is destroyed.
 #
 # S3, not GitHub artifacts: those count against the metered Actions-storage quota.
 #

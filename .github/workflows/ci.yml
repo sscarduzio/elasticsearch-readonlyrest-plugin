@@ -638,8 +638,6 @@ jobs:
   # ── E2E_TESTS (docker env) ────────────────────────────────────────────────
   # Cypress e2e suite, one job per module. Both dev images are already in the registry:
   # e2e_order_kbn_images checked the ROR KBN one, e2e_build_es_images published the ROR ES one.
-  # in-place: the job starts the stack and runs the suite. delegated: the e2e repo runs it, and the
-  # job waits. See ci/e2e-tests-lib.sh.
   e2e_tests:
     name: e2e_${{ matrix.ES_MODULE }}
     needs: [ ci_setup, discover, e2e_order_kbn_images, e2e_build_es_images ]

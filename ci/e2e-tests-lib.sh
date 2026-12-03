@@ -7,8 +7,7 @@
 #   build_e2e_es_image   — build the ROR ES image
 #   run_e2e_tests        — run the suite, in the mode that E2E_EXECUTION_MODE selects
 #
-# run_e2e_tests_locally runs the suite against the working tree of a developer:
-# ci/run-e2e-tests-locally.sh.
+# run_e2e_tests_locally runs the suite against the working tree of a developer.
 #
 # e2e_elk_version_for_module answers one more question, for a caller that shapes a matrix: the ELK
 # version of one ES module.
@@ -364,15 +363,15 @@ run_e2e_tests_in_place() {
 
   local E2E_DIR
   E2E_DIR=$(clone_e2e_tests_repo "$TARGET_BRANCH" "$FALLBACK_BRANCH") || return $?
-  # See order_e2e_kbn_images for why the trap goes here, and why the path is expanded now.
+  # Delete the clone on every exit path. The path is expanded into the trap now, because E2E_DIR is
+  # local and no longer exists when the trap runs.
   trap "rm -rf '$E2E_DIR'" EXIT
 
   run_e2e_against_dev_images "$E2E_DIR" "$ELK_VERSION" "$RUN_TAG"
 }
 
 # Runs the suite in the e2e repo: the delegated mode of run_e2e_tests. The e2e repo owns the
-# workflow, so the helpers that dispatch and follow its run come from a clone of that repo:
-# ci/targeted-e2e-lib.sh, dispatch_targeted_e2e_run.
+# workflow, so the helpers that dispatch and follow its run come from a clone of that repo.
 # Usage: dispatch_e2e_tests <elk version> <target branch> <fallback branch> <build id>
 #   Arguments as for run_e2e_tests_in_place.
 # Needs: ROR_GH_TOKEN with actions:write on the e2e repo, gh, jq.
@@ -458,9 +457,8 @@ _e2e_pull_dev_image() {
   return "$STATUS"
 }
 
-# Runs the suite for one ES module against this working tree: the developer run of
-# ci/run-e2e-tests-locally.sh. The ROR KBN repo builds the ROR KBN image of the branch, while this
-# host builds the ROR ES image. The suite then runs here.
+# Runs the suite for one ES module against this working tree. The ROR KBN repo builds the ROR KBN
+# image of the branch, while this host builds the ROR ES image. The suite then runs here.
 # Usage: run_e2e_tests_locally <es module> <branch> <build id>
 # Needs: docker, gh, jq, ROR_GH_TOKEN, ROR_ACTIVATION_KEY.
 run_e2e_tests_locally() {
@@ -475,7 +473,8 @@ run_e2e_tests_locally() {
     return $?
 
   E2E_DIR=$(clone_e2e_tests_repo "$BRANCH" "") || return $?
-  # See order_e2e_kbn_images for why the trap goes here, and why the path is expanded now.
+  # Delete the clone on every exit path. The path is expanded into the trap now, because E2E_DIR is
+  # local and no longer exists when the trap runs.
   trap "rm -rf '$E2E_DIR'" EXIT
   # For ror_es_dev_image and ror_kbn_dev_image: the e2e repo owns the image names.
   load_kbn_prebuild_helpers "$E2E_DIR" || return $?

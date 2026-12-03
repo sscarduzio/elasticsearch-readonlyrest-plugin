@@ -1,8 +1,6 @@
 #!/usr/bin/env -S bash -e
 
-# Runs the e2e suite for one ES module against this working tree. The CI toolchains image builds the
-# ROR ES image of the working tree into the local Docker daemon, and does not push it. The ROR KBN
-# repo builds the ROR KBN image of the current branch. The suite then runs on this host.
+# Runs the e2e suite for one ES module against this working tree: run_e2e_tests_locally.
 #
 # Usage: ci/run-e2e-tests-locally.sh <es module, e.g. es94x>
 # Needs: docker, node with corepack, gh, jq, ROR_ACTIVATION_KEY, and ROR_GH_TOKEN or a `gh` login
