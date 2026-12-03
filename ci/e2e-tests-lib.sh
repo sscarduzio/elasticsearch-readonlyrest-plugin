@@ -7,6 +7,9 @@
 #   build_e2e_es_image   — build the ROR ES image
 #   run_e2e_tests        — run the suite, in the mode that E2E_EXECUTION_MODE selects
 #
+# run_e2e_tests_locally runs the suite against the working tree of a developer:
+# ci/run-e2e-tests-locally.sh.
+#
 # e2e_elk_version_for_module answers one more question, for a caller that shapes a matrix: the ELK
 # version of one ES module.
 #
@@ -418,4 +421,76 @@ run_e2e_tests() {
       ci_log "ERROR: E2E_EXECUTION_MODE is '${E2E_EXECUTION_MODE:-}'. Expected 'in-place' or 'delegated'."
       return 1 ;;
   esac
+}
+
+# Runs a command in the CI toolchains image, as this user, in this working tree, with the Docker
+# daemon of this host. The ES Gradle build needs the JDKs of that image.
+# Usage: _e2e_in_toolchains_image <command> [<argument>...]
+_e2e_in_toolchains_image() {
+  local IMAGE SOCKET_GID
+  IMAGE=$("$_E2E_LIB_DIR/toolchains/toolchains-image.sh" select | sed -n 's/^image=//p') || return 2
+  [ -n "$IMAGE" ] || return 2
+  SOCKET_GID=$(stat -c %g /var/run/docker.sock 2>/dev/null || stat -f %g /var/run/docker.sock) || return 2
+  docker run --rm --user "$(id -u):$(id -g)" --group-add "$SOCKET_GID" -e HOME=/tmp \
+    -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" "$IMAGE" "$@"
+}
+
+# Builds the ROR ES image of this working tree into the local Docker daemon, and does not push it.
+# The e2e runner uses a local image when the registry has none.
+# Usage: _e2e_build_local_es_image <elk version> <dev image>
+_e2e_build_local_es_image() {
+  local NAMESPACE VERSION
+  NAMESPACE=$(sed -n 's/^releaseDockerImageNamespace=//p' gradle.properties)
+  VERSION=$(sed -n 's/^pluginVersion=//p' gradle.properties)
+  _e2e_in_toolchains_image ./gradlew --no-daemon -q buildEsRorDockerImage "-PesVersion=$1" </dev/null || return $?
+  docker tag "$NAMESPACE/elasticsearch-readonlyrest:$1-ror-$VERSION" "$2"
+}
+
+# Pulls a ROR KBN dev image from ghcr.io with ROR_GH_TOKEN, in a temporary Docker config. The login
+# of the user does not change.
+# Usage: _e2e_pull_dev_image <image>
+_e2e_pull_dev_image() {
+  local CONFIG STATUS=0
+  CONFIG=$(mktemp -d) || return 2
+  printf '%s' "$ROR_GH_TOKEN" | docker --config "$CONFIG" login ghcr.io -u x-access-token --password-stdin >/dev/null &&
+    docker --config "$CONFIG" pull "$1" || STATUS=$?
+  rm -rf "$CONFIG"
+  return "$STATUS"
+}
+
+# Runs the suite for one ES module against this working tree: the developer run of
+# ci/run-e2e-tests-locally.sh. The ROR KBN repo builds the ROR KBN image of the branch, while this
+# host builds the ROR ES image. The suite then runs here.
+# Usage: run_e2e_tests_locally <es module> <branch> <build id>
+# Needs: docker, gh, jq, ROR_GH_TOKEN, ROR_ACTIVATION_KEY.
+run_e2e_tests_locally() {
+  if [ "$#" -ne 3 ]; then
+    ci_log "Usage: run_e2e_tests_locally <es module> <branch> <build id>"
+    return 1
+  fi
+
+  local MODULE=$1 BRANCH=$2 BUILD_ID=$3 ELK_VERSION RUN_TAG E2E_DIR ORDER_PID STATUS=0
+  RUN_TAG=$(e2e_run_tag "$BUILD_ID") || return $?
+  ELK_VERSION=$(_e2e_in_toolchains_image bash -c '. ci/e2e-tests-lib.sh && e2e_elk_version_for_module "$1"' _ "$MODULE") ||
+    return $?
+
+  E2E_DIR=$(clone_e2e_tests_repo "$BRANCH" "") || return $?
+  # See order_e2e_kbn_images for why the trap goes here, and why the path is expanded now.
+  trap "rm -rf '$E2E_DIR'" EXIT
+  # For ror_es_dev_image and ror_kbn_dev_image: the e2e repo owns the image names.
+  load_kbn_prebuild_helpers "$E2E_DIR" || return $?
+
+  order_e2e_kbn_images "$ELK_VERSION" "$BRANCH" "" "$BUILD_ID" &
+  ORDER_PID=$!
+  _e2e_build_local_es_image "$ELK_VERSION" "$(ror_es_dev_image "$ELK_VERSION" "$RUN_TAG")" || STATUS=$?
+  if [ "$STATUS" -ne 0 ]; then
+    kill "$ORDER_PID" 2>/dev/null || true
+    wait "$ORDER_PID" 2>/dev/null || true
+    ci_log "ERROR: the ROR ES image build failed (exit $STATUS)."
+    return "$STATUS"
+  fi
+  wait "$ORDER_PID" || return $?
+  _e2e_pull_dev_image "$(ror_kbn_dev_image "$ELK_VERSION" "$RUN_TAG")" || return $?
+
+  run_e2e_against_dev_images "$E2E_DIR" "$ELK_VERSION" "$RUN_TAG"
 }

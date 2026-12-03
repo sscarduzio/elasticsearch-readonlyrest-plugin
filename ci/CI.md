@@ -452,6 +452,20 @@ discover                       publish the e2e module matrix
     come from `ci/targeted-e2e-lib.sh` of the e2e clone. The run summary links the e2e run and shows
     its per-spec table. The Cypress reports stay in that run.
 
+To run the suite against a local change, run `ci/run-e2e-tests-locally.sh <es module>`, for example
+`ci/run-e2e-tests-locally.sh es94x`. It is the counterpart of `scripts/runE2ETestsLocally.sh` in the
+ROR KBN repo (`run_e2e_tests_locally` in both repos):
+
+- The CI toolchains image builds the ROR ES image of the working tree into the local Docker daemon,
+  as this user, and does not push it. The ES Gradle build needs the JDKs of that image.
+- In parallel, the ROR KBN repo builds its ROR KBN image for the name of the current branch
+  (`order_e2e_kbn_images`). It picks its own branch for that name.
+- The suite then runs on this host, as in the in-place mode. The e2e runner uses the local ROR ES
+  image, because the registry has none with its tag.
+
+It needs docker, node with corepack, gh, jq, `ROR_ACTIVATION_KEY`, and `ROR_GH_TOKEN` or a `gh`
+login with `read:packages`. It checks all of them first, and names each one that is missing.
+
 ### Why one job does both the dispatch and the wait
 
 There are three reasons:
