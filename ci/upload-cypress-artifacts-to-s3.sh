@@ -1,13 +1,12 @@
 #!/bin/bash
 
 # Upload Cypress failure artifacts (videos, screenshots, logs) to S3, so a red e2e job leaves
-# something to look at after its runner is destroyed. It is a script, not a run-pipeline.sh task,
-# because the workflow calls it from a separate `if: failure()` step, after run_e2e_tests returned.
+# something to look at after its runner is destroyed.
 #
 # S3, not GitHub artifacts: those count against the metered Actions-storage quota.
 #
 # Usage: upload-cypress-artifacts-to-s3.sh <results dir> <s3 subfolder>
-#   e.g. upload-cypress-artifacts-to-s3.sh "$E2E_TESTS_DIR/results" es818x_8.19.19
+#   e.g. upload-cypress-artifacts-to-s3.sh "$E2E_DIR/results" e2e_8.19.19
 #
 # Uploads to the E2E_REPORTS store — the bucket's `e2e_reports/` tree, a sibling of the `builds/`
 # (ARTIFACTS) and `libs/` (LIBS) trees. One credential set serves every store, and the store name
