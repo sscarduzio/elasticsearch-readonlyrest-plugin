@@ -337,7 +337,7 @@ task_run_e2e_tests() {
       echo "E2E_ELK_VERSION=$E2E_ELK_VERSION" >> "$GITHUB_ENV"
     fi
   fi
-  run_e2e_tests \
+  run_e2e_tests_leg \
     "$E2E_ELK_VERSION" \
     "${E2E_TARGET_BRANCH:?E2E_TARGET_BRANCH is not set}" \
     "${E2E_FALLBACK_BRANCH:-}" \

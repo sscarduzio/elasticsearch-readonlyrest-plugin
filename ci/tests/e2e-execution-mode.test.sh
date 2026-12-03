@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests the E2E_EXECUTION_MODE switch of run_e2e_tests: in-place runs the suite on this host,
-# delegated starts it in the e2e repo through the helpers of the e2e tests clone.
+# Tests the E2E_EXECUTION_MODE switch of run_e2e_tests_leg: in-place runs the suite on this host
+# (run_e2e_tests), delegated starts it in the e2e repo through the helpers of the e2e tests clone
+# (dispatch_e2e_tests).
 #
 # The clone and the suite are stubbed: the test needs no network and no Docker.
 
@@ -37,7 +38,7 @@ run_case() {
   : > "$LOG"
   rm -rf "$CLONE"
   local status=0
-  run_e2e_tests 9.1.0 RORDEV-1 develop 321-2 > "$TEST_ROOT/out" 2>&1 || status=$?
+  run_e2e_tests_leg 9.1.0 RORDEV-1 develop 321-2 > "$TEST_ROOT/out" 2>&1 || status=$?
   echo "$status"
 }
 
@@ -70,7 +71,9 @@ test_delegated_needs_the_helpers_in_the_clone() {
 test_an_unknown_mode_stops_before_the_clone() {
   local status
   status=$(E2E_EXECUTION_MODE=remote run_case)
-  [ "$status" = 2 ] || fail "an unknown mode returned $status"
+  [ "$status" = 1 ] || fail "an unknown mode returned $status"
+  grep -qF "ERROR: E2E_EXECUTION_MODE is 'remote'. Expected 'in-place' or 'delegated'." "$TEST_ROOT/out" ||
+    fail "out: $(cat "$TEST_ROOT/out")"
   [ ! -s "$LOG" ] || fail "calls: $(cat "$LOG")"
 }
 

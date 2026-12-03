@@ -440,13 +440,15 @@ discover                       publish the e2e module matrix
   so the sha-frozen-image skip still applies. It builds for `linux/amd64` only, the platform of the
   `e2e_tests` runner (`ROR_CUSTOM_DOCKER_PLATFORMS`). The skip reuses an image only when it holds
   every platform of the build.
-- `e2e_tests` runs once per version, in parallel. Both images exist when it starts. `discover`
-  sets its mode (`E2E_EXECUTION_MODE`):
-  - `in-place` (this repo): it clones the suite, starts the stack and runs Cypress, on `ES_CI_RUNS_ON`.
-  - `delegated` (a copy of the repo): it starts `targeted-e2e-tests.yml` in the e2e repo against the
-    same two images, and waits for that run on `ES_LIGHT_RUNS_ON`. The helpers come from
-    `ci/targeted-e2e-lib.sh` of the e2e clone. The run summary links the e2e run and shows its
-    per-spec table. The Cypress reports stay in that run.
+- `e2e_tests` runs once per version, in parallel. Both images exist when it starts. The
+  `e2e_execution` output of `discover` gives its mode (`E2E_EXECUTION_MODE`) and its runner, and
+  `run_e2e_tests_leg` in `ci/e2e-tests-lib.sh` selects the function, as in the ROR KBN repo:
+  - `in-place` (this repo), `run_e2e_tests`: it clones the suite, starts the stack and runs Cypress,
+    on `ES_CI_RUNS_ON`.
+  - `delegated` (a copy of the repo), `dispatch_e2e_tests`: it starts `targeted-e2e-tests.yml` in the
+    e2e repo against the same two images, and waits for that run on `ES_LIGHT_RUNS_ON`. The helpers
+    come from `ci/targeted-e2e-lib.sh` of the e2e clone. The run summary links the e2e run and shows
+    its per-spec table. The Cypress reports stay in that run.
 
 ### Why one job does both the dispatch and the wait
 
