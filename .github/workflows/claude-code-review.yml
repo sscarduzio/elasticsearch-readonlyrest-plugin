@@ -8,10 +8,7 @@ on:
 
 jobs:
   claude-review:
-    if: >-
-      github.event.pull_request.author_association == 'OWNER' ||
-      github.event.pull_request.author_association == 'COLLABORATOR' ||
-      github.event.pull_request.author_association == 'MEMBER'
+    if: github.event.pull_request.head.repo.full_name == github.repository
 
     runs-on: ${{ fromJSON(vars.ES_LIGHT_RUNS_ON || '["ubuntu-latest"]') }}
     permissions:
@@ -29,9 +26,17 @@ jobs:
           persist-credentials: false
 
       # Review is opt-in: run only when the PR's head commit message asks for it.
-      - name: Gate on "@claude review" in head commit message
+      - name: Gate on author role and "@claude review"
         id: gate
+        env:
+          GH_TOKEN: ${{ secrets.ROR_GH_TOKEN }}
         run: |
+          ASSOCIATION=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}" --jq '.author_association')
+          if ! printf '%s\n' OWNER COLLABORATOR MEMBER | grep -qx "$ASSOCIATION"; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "PR author association is $ASSOCIATION — skipping review."
+            exit 0
+          fi
           MSG=$(git log -1 --format=%B ${{ github.event.pull_request.head.sha }} 2>/dev/null || true)
           if printf '%s' "$MSG" | grep -qiF '@claude review'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
