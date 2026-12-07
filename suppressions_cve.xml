@@ -232,7 +232,8 @@ False positive: CVE-2021-34364 is for "Refined GitHub" (browser extension), not 
    thus returns null, and JJWT rejects the token before it decrypts or decompresses the payload.
    JJWT decompresses a JWS only after it verifies the signature. ROR does not call
    unsecuredDecompression(), thus JJWT rejects a compressed unsecured JWT.
-   Scoped to 0.13.0. A JJWT upgrade, or a parser with a decryption key, needs a new check.
+   Scoped to 0.13.0. A JJWT upgrade, a parser with a decryption key, or a parser with
+   unsecuredDecompression() needs a new check.
    ]]></notes>
         <packageUrl regex="true">^pkg:maven/io\.jsonwebtoken/jjwt-(api|impl|orgjson)@0\.13\.0$</packageUrl>
         <cve>CVE-2026-142242</cve>
