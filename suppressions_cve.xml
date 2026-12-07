@@ -225,21 +225,18 @@ False positive: CVE-2021-34364 is for "Refined GitHub" (browser extension), not 
     </suppress>
     <suppress>
         <notes><![CDATA[
-   False positive on netty 4.1.138.Final. Netty fixed these three CVEs in that release:
-    - CVE-2026-93562 (GHSA-hcvj-94mj-jp5c): the HTTP/1.1 decoder validates a malformed
-      Transfer-Encoding header incompletely (request smuggling).
-    - CVE-2026-93574 (GHSA-j4mg-hqgv-34qc): the HTTP/1.1 chunk-size token accepts post-digit
-      whitespace (request smuggling).
-    - CVE-2026-93492 (GHSA-8352-h356-c9qh): HpackEncoder honours a very large HTTP/2
-      MAX_HEADER_TABLE_SIZE setting (DoS).
-   OSS Index still reports these against netty-codec-http and netty-codec-http2 at 4.1.138.Final,
-   because NVD has not analysed the records and they carry no version range.
-   Remove this suppression at the next netty upgrade, or when OSS Index drops the fixed version.
+   Not exploitable in ROR: CVE-2026-142242 is an unbounded decompression of a compressed JWE
+   (encrypted JWT) in DefaultJwtParser. JJWT 0.13.0 is the last release, and it has no fix.
+   ROR decrypts no JWE. JwtDefForAuthRule and RorKbnDef build each parser with verifyWith(key)
+   or unsecured(), and never with decryptWith(key) or keyLocator(locator). The JWE key lookup
+   thus returns null, and JJWT rejects the token before it decrypts or decompresses the payload.
+   JJWT decompresses a JWS only after it verifies the signature. ROR does not call
+   unsecuredDecompression(), thus JJWT rejects a compressed unsecured JWT.
+   Scoped to 0.13.0. A JJWT upgrade, a parser with a decryption key, or a parser with
+   unsecuredDecompression() needs a new check.
    ]]></notes>
-        <packageUrl regex="true">^pkg:maven/io\.netty/(netty-codec-http|netty-codec-http2)@4\.1\.138\.Final$</packageUrl>
-        <cve>CVE-2026-93562</cve>
-        <cve>CVE-2026-93574</cve>
-        <cve>CVE-2026-93492</cve>
+        <packageUrl regex="true">^pkg:maven/io\.jsonwebtoken/jjwt-(api|impl|orgjson)@0\.13\.0$</packageUrl>
+        <cve>CVE-2026-142242</cve>
     </suppress>
     <suppress>
         <notes><![CDATA[
