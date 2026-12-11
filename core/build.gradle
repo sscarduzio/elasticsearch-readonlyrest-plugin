@@ -75,7 +75,6 @@ dependencies {
         exclude group: 'org.apache.logging.log4j', module: 'log4j-core'
     }
     api group: 'io.monix',                          name: 'monix_3',                             version: '3.4.1'
-    // See tech.beshu.ror.utils.ReadDemandRestorer: re-run RorSslSuite's slow-bulk case after a netty bump.
     api group: 'io.netty',                          name: 'netty-codec-http2',                   version: '4.1.142.Final'
     api group: 'io.netty',                          name: 'netty-handler',                       version: '4.1.142.Final'
     api group: 'io.netty',                          name: 'netty-transport',                     version: '4.1.142.Final'

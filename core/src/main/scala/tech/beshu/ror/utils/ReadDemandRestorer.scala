@@ -41,6 +41,11 @@ import io.netty.handler.flow.FlowControlHandler
  * handler when netty stops clearing the read demand on `channelReadComplete`, when ES stops turning
  * auto-read off, or when no supported ES version uses the netty `FlowControlHandler`. Equal netty versions
  * alone do not end the hazard (RORDEV-2239).
+ *
+ * The slow-bulk case of `RorSslSuite` checks this handler. After a netty bump, run it at an ES version
+ * that uses the netty `FlowControlHandler`, for example `-PesModule=es92x -PesVersion=9.3.8`. CI does not
+ * do this check: it runs only the newest and the oldest ES version of each major, and these versions do
+ * not install this handler.
  */
 final class ReadDemandRestorer extends ChannelDuplexHandler {
 
