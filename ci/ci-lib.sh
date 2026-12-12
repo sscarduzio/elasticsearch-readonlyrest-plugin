@@ -297,7 +297,8 @@ reap_ci_job_containers() {
   [ -n "$ids" ] && docker rm -f $ids 2>/dev/null || true
 }
 
-ES_DEV_IMAGE_REPO="$(gradle_property preBuildDockerImageNamespace)/elasticsearch-readonlyrest-dev" || exit 1
+ES_DEV_IMAGE_NAMESPACE="${ROR_ES_DEV_IMAGE_NAMESPACE:-$(gradle_property preBuildDockerImageNamespace)}" || exit 1
+ES_DEV_IMAGE_REPO="${ES_DEV_IMAGE_NAMESPACE}/elasticsearch-readonlyrest-dev"
 
 # Copies a registry image manifest to a new tag without pulling/rebuilding (multi-platform safe).
 retag_dev_image() {
@@ -376,6 +377,7 @@ publish_ror_es_prebuild_plugin() {
     # One buildx push writes both tags, so the commit tag always names this build's image.
     if ! retry_with_backoff --retry-if is_docker_registry_error \
          ./gradlew publishEsRorPreBuildDockerImage "-PesVersion=$ES_VERSION" \
+         "-PpreBuildDockerImageNamespace=$ES_DEV_IMAGE_NAMESPACE" \
          "-PdockerPlatforms=$PLATFORMS" \
          "-PadditionalImageTag=${ES_DEV_IMAGE_REPO}:${SOURCE_TAG}" </dev/null; then
       ci_log "Cannot publish the ROR pre-build image for ES $ES_VERSION."

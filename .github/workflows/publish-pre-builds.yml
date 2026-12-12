@@ -93,8 +93,9 @@ jobs:
           IMAGE_TAG: ${{ inputs.tag }}
           FORCE_REBUILD: ${{ inputs.force_rebuild }}
           ROR_CUSTOM_DOCKER_PLATFORMS: ${{ inputs.custom_platforms }}
+          ROR_ES_DEV_IMAGE_NAMESPACE: beshultd
           DOCKER_REGISTRY_USER: ${{ secrets.DOCKER_HUB_USER }}
-          DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_HUB_RO_TOKEN }}
+          DOCKER_REGISTRY_PASSWORD: ${{ secrets.DOCKER_HUB_RW_TOKEN }}
           GHCR_TOKEN: ${{ secrets.ROR_GH_TOKEN }}
         run: |
           set -e
