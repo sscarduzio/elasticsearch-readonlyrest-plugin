@@ -43,10 +43,9 @@ import io.netty.handler.flow.FlowControlHandler
  * alone do not end the hazard (RORDEV-2239).
  *
  * The slow-bulk case of `RorSslSuite` checks this handler. After a netty bump, run it at an ES version
- * that uses the netty `FlowControlHandler`, for example `-PesModule=es92x -PesVersion=9.3.8`. CI does this
- * check only in the runs that test all modules on Linux (`develop`, `master` and the `epic` branches).
- * There, `es92x` runs at its newest ES version, 9.3.8. A ready PR tests only the oldest and the newest module of the ES 9
- * major (`es90x`, `es94x`), and these modules do not install this handler. See `ci/CI.md`.
+ * that uses the netty `FlowControlHandler`, for example `-PesModule=es92x -PesVersion=9.3.8`. Not every
+ * CI run does this check: a run that tests only some ES versions can skip all versions with this handler.
+ * `ci/CI.md` lists the ES versions that each CI run tests.
  */
 final class ReadDemandRestorer extends ChannelDuplexHandler {
 
