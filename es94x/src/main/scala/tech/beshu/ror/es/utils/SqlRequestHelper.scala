@@ -21,6 +21,7 @@ import org.joor.Reflect.*
 import tech.beshu.ror.accesscontrol.domain.FieldLevelSecurity
 import tech.beshu.ror.accesscontrol.domain.FieldLevelSecurity.FieldsRestrictions
 import tech.beshu.ror.accesscontrol.domain.RequestId
+import tech.beshu.ror.es.EsVersion
 import tech.beshu.ror.es.handler.response.FieldsFiltering
 import tech.beshu.ror.es.handler.response.FieldsFiltering.NonMetadataDocumentFields
 import tech.beshu.ror.es.query.sql.{ReflectiveSqlQueryIndicesReader, SqlQuery, SqlQueryIndicesReader}
@@ -32,10 +33,10 @@ import scala.jdk.CollectionConverters.*
 
 object SqlRequestHelper {
 
-  def extractSqlQueryFrom(request: CompositeIndicesRequest)(
+  def extractSqlQueryFrom(request: CompositeIndicesRequest, esVersion: EsVersion)(
       implicit requestId: RequestId
   ): SqlQuery = {
-    SqlQuery.from(getQuery(request), readerFor(request))
+    SqlQuery.from(getQuery(request), readerFor(request, esVersion))
   }
 
   def setSqlQueryTo(request: CompositeIndicesRequest, query: SqlQuery): Unit = {
@@ -50,9 +51,9 @@ object SqlRequestHelper {
     response
   }
 
-  private def readerFor(request: CompositeIndicesRequest): SqlQueryIndicesReader = {
+  private def readerFor(request: CompositeIndicesRequest, esVersion: EsVersion): SqlQueryIndicesReader = {
     implicit val classLoader: ClassLoader = request.getClass.getClassLoader
-    new SqlParser(request)
+    new SqlParser(request, esVersion)
   }
 
   private def getQuery(request: CompositeIndicesRequest): String = {
@@ -68,14 +69,23 @@ object SqlRequestHelper {
   }
 
   private final class SqlParser(
-      request: CompositeIndicesRequest
+      request: CompositeIndicesRequest,
+      esVersion: EsVersion
   )(
       implicit classLoader: ClassLoader
   ) extends ReflectiveSqlQueryIndicesReader {
 
     override protected def parsed(query: String): AnyRef = {
       val parser = onClass(classLoader.loadClass("org.elasticsearch.xpack.sql.parser.SqlParser")).create().get[Any]()
-      on(parser).call("createStatement", query, getParams(request), ZoneId.systemDefault()).get[AnyRef]
+      esVersion match {
+        case v if v >= EsVersion(9, 6, 0) =>
+          // ES applies its own `xpack.sql.max_query_length` limit after ROR, so ROR does not limit the length.
+          on(parser)
+            .call("createStatement", query, getParams(request), ZoneId.systemDefault(), Int.MaxValue)
+            .get[AnyRef]
+        case _ =>
+          on(parser).call("createStatement", query, getParams(request), ZoneId.systemDefault()).get[AnyRef]
+      }
     }
 
     override protected def tableIdentifiersIn(plan: AnyRef): List[Any] = {

@@ -51,7 +51,7 @@ class SqlIndicesEsRequestContext private (
 
   override protected def requestFieldsUsage: RequestFieldsUsage = RequestFieldsUsage.NotUsingFields
 
-  private lazy val sqlQuery = SqlRequestHelper.extractSqlQueryFrom(actionRequest)
+  private lazy val sqlQuery = SqlRequestHelper.extractSqlQueryFrom(actionRequest, esContext.esVersion)
 
   override protected def requestedIndicesFrom(
       request: ActionRequest with CompositeIndicesRequest
