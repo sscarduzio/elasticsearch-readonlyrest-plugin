@@ -25,8 +25,8 @@ import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
 // action lists of `readonlyrest-docs/actionstrings`, ES 6.7.0 to 9.5.6.
 object KibanaActionMatchers {
 
-  // The reads of indices, data streams and aliases, and the cluster reads that Kibana needs for the read only access
-  // levels
+  // The reads of indices, data streams and aliases, the status of async searches, and the cluster reads that Kibana
+  // needs for the read only access levels
   val readActions: PatternsMatcher[Action] = PatternsMatcher.create {
     Set(
       "cluster:admin/component_template/get",
@@ -42,6 +42,8 @@ object KibanaActionMatchers {
       "cluster:admin/xpack/ml/filters/get",
       "cluster:admin/xpack/security/user/authenticate",
       "cluster:admin/xpack/security/user/has_privileges",
+      "cluster:monitor/async_search/status",
+      "cluster:monitor/eql/async/status",
       "cluster:monitor/health",
       "cluster:monitor/main",
       "cluster:monitor/nodes/info",
@@ -77,6 +79,7 @@ object KibanaActionMatchers {
       "cluster:monitor/xpack/ml/job/results/records/get",
       "cluster:monitor/xpack/ml/job/stats/get",
       "cluster:monitor/xpack/ml/memory/stats/get",
+      "cluster:monitor/xpack/sql/async/status",
       "indices:admin/aliases/exists",
       "indices:admin/aliases/get",
       "indices:admin/analyze",
@@ -272,7 +275,6 @@ object KibanaActionMatchers {
       "cluster:admin/xpack/watcher/settings/get",
       "cluster:monitor/allocation/explain",
       "cluster:monitor/allocation/stats",
-      "cluster:monitor/async_search/status",
       "cluster:monitor/ccr/follow_info",
       "cluster:monitor/ccr/follow_stats",
       "cluster:monitor/ccr/stats",
@@ -280,7 +282,6 @@ object KibanaActionMatchers {
       "cluster:monitor/data_frame/stats/get",
       "cluster:monitor/data_stream/global_retention/get",
       "cluster:monitor/data_stream/lifecycle/stats",
-      "cluster:monitor/eql/async/status",
       "cluster:monitor/health_api",
       "cluster:monitor/health_api/stats",
       "cluster:monitor/ingest/geoip/stats",
@@ -321,7 +322,6 @@ object KibanaActionMatchers {
       "cluster:monitor/xpack/security/saml/metadata",
       "cluster:monitor/xpack/security/stats",
       "cluster:monitor/xpack/spatial/stats",
-      "cluster:monitor/xpack/sql/async/status",
       "cluster:monitor/xpack/sql/stats/dist",
       "cluster:monitor/xpack/ssl/certificates/get",
       "cluster:monitor/xpack/usage",

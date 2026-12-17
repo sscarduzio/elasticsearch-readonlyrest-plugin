@@ -316,6 +316,16 @@ abstract class BaseKibanaAccessBasedTests[RULE <: Rule: RuleName, SETTINGS]
         allowedFor = Set(RW, KibanaAccess.Admin, Unrestricted)
       )
     }
+    "status of an async search is read" in {
+      assertActionsAllowedOnlyFor(
+        actions = Set(
+          "cluster:monitor/async_search/status",
+          "cluster:monitor/eql/async/status",
+          "cluster:monitor/xpack/sql/async/status"
+        ),
+        allowedFor = allAccessLevels
+      )
+    }
     "ROR settings API action is used" in {
       assertActionsAllowedOnlyFor(
         actions = Set(
