@@ -321,4 +321,18 @@ False positive: CVE-2021-34364 is for "Refined GitHub" (browser extension), not 
         <packageUrl regex="true">^pkg:maven/org\.bouncycastle/bc(pkix|tls)?-fips@.*$</packageUrl>
         <cve>CVE-2026-59645</cve>
     </suppress>
+    <suppress>
+        <notes><![CDATA[
+   file name: bcpkix-fips-2.1.13.jar
+   Not exploitable in ROR: CVE-2026-103617 is a flaw of PKIXCertPathReviewer. It lets a delta CRL
+   decide the revocation status, and SignedMailValidator (S/MIME) then accepts a revoked signer.
+   The fix is in the non-FIPS bcpkix 1.87. bcpkix-fips 2.1.13 is the last release, and it has no fix.
+   ROR calls neither class. No class in bc-fips, bcpkix-fips, bctls-fips or bcutil-fips calls
+   PKIXCertPathReviewer. TLS and LDAP certificate checks use the PKIX validator of the provider.
+   ROR does not ship bcmail, the artifact with SignedMailValidator.
+   Scoped to 2.1.13. A bcpkix-fips upgrade, or code that calls PKIXCertPathReviewer, needs a new check.
+   ]]></notes>
+        <packageUrl regex="true">^pkg:maven/org\.bouncycastle/bcpkix-fips@2\.1\.13$</packageUrl>
+        <cve>CVE-2026-103617</cve>
+    </suppress>
 </suppressions>
