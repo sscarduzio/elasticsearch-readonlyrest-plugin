@@ -30,6 +30,7 @@ import com.unboundid.ldap.sdk.{
 }
 import com.unboundid.util.{Debug, DebugType}
 import eu.timepit.refined.types.string.NonEmptyString
+import io.circe.parser.parse
 import monix.eval.Task
 import monix.execution.Scheduler.Implicits.global
 import org.scalatest.BeforeAndAfterAll
@@ -250,13 +251,13 @@ class UnboundidLdapConnectionPoolProviderTests
     finally poolProvider.close().runSyncUnsafe(30 seconds)
   }
 
-  // Runs the block with SDK debug logging on. Returns one value for each bind request that the SDK sends:
-  // true when the SDK sent it inside `AccessController.doPrivileged`. The SDK logs a request in the thread that sends it.
+  // Runs the block with SDK debug logging on. Returns one value for each bind request to the test server: true when the
+  // SDK sent it inside `AccessController.doPrivileged`. The SDK logs a request in the thread that sends it.
   private def bindRequestsSent(block: => Unit): List[Boolean] = {
     val privileged = new ConcurrentLinkedQueue[Boolean]()
     val handler = new Handler {
       override def publish(record: LogRecord): Unit =
-        if (Option(record.getMessage).exists(_.contains("BindRequest"))) privileged.add(runsInsideDoPrivileged())
+        if (isBindRequestToTestServer(record)) privileged.add(runsInsideDoPrivileged())
       override def flush(): Unit = ()
       override def close(): Unit = ()
     }
@@ -273,6 +274,13 @@ class UnboundidLdapConnectionPoolProviderTests
     }
     privileged.asScala.toList
   }
+
+  // The SDK debug logger is global for the JVM. It also logs the requests of LDAP suites that run in parallel.
+  private def isBindRequestToTestServer(record: LogRecord): Boolean =
+    Option(record.getMessage).flatMap(parse(_).toOption).map(_.hcursor).exists { message =>
+      message.get[Int]("connected-to-port").toOption.contains(server.getListenPort) &&
+      message.get[String]("sending-ldap-request").exists(_.startsWith("SimpleBindRequest("))
+    }
 
   // `getConnection` connects to the test server only after the test calls `release`.
   // The close of the created connection waits `closeDelay` while the connection is still open.
