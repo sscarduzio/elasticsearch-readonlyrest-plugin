@@ -80,8 +80,8 @@ class DuplicatedResponseHeadersIssueSuite
     result should have statusCode 200
     SearchResult(
       responseCode = result.responseCode,
-      // for some reason the response bodies sometimes differ by one byte, so we filter out the content-length header
-      headers = result.headers.filter(h => h.name.toLowerCase != "content-length")
+      // content-length can differ by one byte and date changes each second, so the compare skips them
+      headers = result.headers.filterNot(h => Set("content-length", "date").exists(_.equalsIgnoreCase(h.name)))
     )
   }
 
