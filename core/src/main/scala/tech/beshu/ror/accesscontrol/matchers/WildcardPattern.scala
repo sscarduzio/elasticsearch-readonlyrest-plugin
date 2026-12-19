@@ -18,8 +18,9 @@ package tech.beshu.ror.accesscontrol.matchers
 
 import scala.annotation.tailrec
 
-// A glob without regex. `*` matches any characters. With `singleCharWildcard`, `?` matches one character.
+// A glob without regex. `*` matches any characters. With `singleCharWildcard`, `?` matches one character, but not `*`.
 // Every other character matches only itself, case-sensitively.
+// The value can be a requested pattern. Then a match means that the pattern matches each name the value can match.
 // The value can come from the request, so matching does not backtrack: it finds each text piece between two `*`
 // at its first position, from left to right. The time is linear in the value length.
 final class WildcardPattern(pattern: String, singleCharWildcard: Boolean) {
@@ -65,9 +66,13 @@ object WildcardPattern {
       if (!hasSingleCharWildcard) value.startsWith(text, offset)
       else {
         var i = 0
-        while (i < length && (text.charAt(i) == '?' || text.charAt(i) == value.charAt(offset + i))) i += 1
+        while (i < length && charMatches(text.charAt(i), value.charAt(offset + i))) i += 1
         i == length
       }
+
+    // A `*` in the value can stand for more than one character, so `?` does not match it
+    private def charMatches(patternChar: Char, valueChar: Char): Boolean =
+      if (patternChar == '?') valueChar != '*' else patternChar == valueChar
 
     // The first index in [from, last] where the piece is, or -1.
     def firstIndexIn(value: String, from: Int, last: Int): Int = {

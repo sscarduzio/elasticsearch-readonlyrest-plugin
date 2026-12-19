@@ -76,7 +76,8 @@ abstract class BaseIndicesRuleTests extends AnyWordSpec with Matchers with Insid
       esServices: Option[EsServices] = None,
       modifyBlockContext: GeneralIndexRequestBlockContext => GeneralIndexRequestBlockContext = identity,
       filteredRequestedIndices: Set[RequestedIndex[ClusterIndexName]],
-      allAllowedClusters: Set[ClusterName.Full] = Set(ClusterName.Full.local)
+      allAllowedClusters: Set[ClusterName.Full] = Set(ClusterName.Full.local),
+      action: Action = searchAction
   ): Unit =
     assertRuleForIndexRequest(
       configured,
@@ -85,7 +86,8 @@ abstract class BaseIndicesRuleTests extends AnyWordSpec with Matchers with Insid
       esServices,
       modifyBlockContext,
       filteredRequestedIndices,
-      allAllowedClusters
+      allAllowedClusters,
+      action
     )
 
   protected def assertNotMatchRuleForIndexRequest(
@@ -102,7 +104,8 @@ abstract class BaseIndicesRuleTests extends AnyWordSpec with Matchers with Insid
       esServices,
       modifyBlockContext,
       Set.empty,
-      allAllowedClusters
+      allAllowedClusters,
+      searchAction
     )
 
   private def assertRuleForIndexRequest(
@@ -112,9 +115,11 @@ abstract class BaseIndicesRuleTests extends AnyWordSpec with Matchers with Insid
       esServices: Option[EsServices],
       modifyBlockContext: GeneralIndexRequestBlockContext => GeneralIndexRequestBlockContext,
       filteredRequestedIndices: Set[RequestedIndex[ClusterIndexName]],
-      allAllowedClusters: Set[ClusterName.Full]
+      allAllowedClusters: Set[ClusterName.Full],
+      action: Action
   ): Unit = {
-    val result = checkIndexRequest(configuredValues, requestIndices, esServices, modifyBlockContext).runSyncUnsafe()
+    val result =
+      checkIndexRequest(configuredValues, requestIndices, esServices, modifyBlockContext, action).runSyncUnsafe()
     if (isMatched) {
       inside(result) { case Permitted(blockContext: GeneralIndexRequestBlockContext) =>
         assertBlockContext(blockContext)(
@@ -132,13 +137,14 @@ abstract class BaseIndicesRuleTests extends AnyWordSpec with Matchers with Insid
       configuredValues: NonEmptySet[RuntimeMultiResolvableVariable[ClusterIndexName]],
       requestIndices: Set[RequestedIndex[ClusterIndexName]],
       esServices: Option[EsServices],
-      modifyBlockContext: GeneralIndexRequestBlockContext => GeneralIndexRequestBlockContext = identity
+      modifyBlockContext: GeneralIndexRequestBlockContext => GeneralIndexRequestBlockContext = identity,
+      action: Action = searchAction
   ): Task[Decision[GeneralIndexRequestBlockContext]] = {
     val rule = createIndicesRule(configuredValues)
     val requestContext = MockRequestContext.indices
       .copy(
         filteredIndices = requestIndices,
-        action = Action("indices:data/read/search"),
+        action = action,
         esServices = esServices match {
           case Some(services) => services
           case None           =>
@@ -508,6 +514,8 @@ abstract class BaseIndicesRuleTests extends AnyWordSpec with Matchers with Insid
     )
     rule.check(blockContext).runSyncUnsafe()
   }
+
+  private lazy val searchAction = Action("indices:data/read/search")
 
   private def createIndicesRule(
       configuredValues: NonEmptySet[RuntimeMultiResolvableVariable[ClusterIndexName]],

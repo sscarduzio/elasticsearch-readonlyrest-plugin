@@ -115,8 +115,25 @@ class DataStreamsRuleTests extends AnyWordSpec with MockFactory {
           blockContext.dataStreams should be(Set(DataStreamName.fromString("public-asd").get))
         }
       }
+      "write request with a pattern and configured data stream with `?`" in {
+        // `logs-?` does not cover `logs-*`, so the request gets the configured pattern
+        assertMatchRule(
+          configuredDataStreams = NonEmptySet.one(AlreadyResolved(DataStreamName.fromString("logs-?").get.nel)),
+          requestAction = Action("indices:admin/data_stream/delete"),
+          requestDataStreams = Set(DataStreamName.fromString("logs-*").get)
+        ) { blockContext =>
+          blockContext.dataStreams should be(Set(DataStreamName.fromString("logs-?").get))
+        }
+      }
     }
     "not match" when {
+      "write request with a pattern that matches no configured data stream with `?`" in {
+        assertNotMatchRule(
+          configuredDataStreams = NonEmptySet.one(AlreadyResolved(DataStreamName.fromString("logs-?").get.nel)),
+          requestAction = Action("indices:admin/data_stream/delete"),
+          requestDataStreams = Set(DataStreamName.fromString("logs-a*").get)
+        )
+      }
       "request is read only" in {
         assertNotMatchRule(
           configuredDataStreams = NonEmptySet.one(AlreadyResolved(DataStreamName.fromString("x-*").get.nel)),
