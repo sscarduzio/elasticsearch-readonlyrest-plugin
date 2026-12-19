@@ -16,6 +16,7 @@
  */
 package tech.beshu.ror.unit.utils
 
+import org.scalacheck.Shrink
 import org.scalactic.anyvals.PosInt
 import org.scalatest.concurrent.TimeLimits
 import org.scalatest.matchers.should.Matchers.*
@@ -92,6 +93,16 @@ class WildcardPatternTests
         forAll(genPatternAndInstance(singleCharWildcard = true)) { case (pattern, value) =>
           new WildcardPattern(pattern, singleCharWildcard = true).matches(value) should be(true)
         }
+      }
+    }
+    "match the text of a requested pattern only when it matches each value of that pattern" in {
+      // A shrunk value is no longer made from the requested pattern
+      given Shrink[(String, String, String)] = Shrink.shrinkAny
+      forAll(genRequestedAndAllowedPattern.flatMap { case (requested, allowed) =>
+        genInstance(requested, singleCharWildcard = true).map((requested, allowed, _))
+      }) { case (requested, allowed, value) =>
+        val allowedPattern = new WildcardPattern(allowed, singleCharWildcard = true)
+        (!allowedPattern.matches(requested) || allowedPattern.matches(value)) should be(true)
       }
     }
     "not match a value shorter than the pattern without its `*`" in {
@@ -200,6 +211,12 @@ object WildcardPatternTests {
     ("a?*?b", "a1b", false),
     ("*a?c*", "xxabcxx", true),
     ("*a?c*", "xxacxx", false),
+    // `?` does not match `*`, because `*` in a requested pattern can stand for more than one character
+    ("logs-?", "logs-*", false),
+    ("a?c", "a*c", false),
+    ("*?", "*", false),
+    ("?*", "a*", true),
+    ("a*", "a?", true),
     // `?` matches one UTF-16 character, and the emoji is two
     ("?", "😀", false),
     ("??", "😀", true)
