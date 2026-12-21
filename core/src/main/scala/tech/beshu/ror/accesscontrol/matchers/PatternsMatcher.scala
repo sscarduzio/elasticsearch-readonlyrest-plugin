@@ -24,6 +24,7 @@ trait PatternsMatcher[A] {
   type Conversion[B] = Function1[B, A]
 
   def caseSensitivity: CaseSensitivity
+  def valueKind: PatternsMatcher.Matchable.ValueKind
   def patterns: Iterable[String]
 
   def `match`[B <: A](value: B): Boolean
@@ -46,8 +47,15 @@ object PatternsMatcher {
   def create[T: Matchable](values: Iterable[T]): PatternsMatcher[T] =
     new GlobPatternsMatcher[T](values)
 
+  // A String matcher with the case sensitivity and the value kind of `like`
+  def createLike(patterns: Iterable[String], like: PatternsMatcher[?]): PatternsMatcher[String] =
+    create(patterns)(
+      using Matchable.forStrings(like.caseSensitivity, like.valueKind)
+    )
+
   trait Matchable[T] extends Show[T] {
     def caseSensitivity: CaseSensitivity
+    def valueKind: Matchable.ValueKind
   }
 
   object Matchable {
@@ -56,15 +64,34 @@ object PatternsMatcher {
         implicit instance: Matchable[A]
     ): Matchable[A] = instance
 
-    def matchable[A](f: A => String, aCaseSensitivity: CaseSensitivity = CaseSensitivity.Enabled): Matchable[A] =
+    // What a matched value is. It decides if `?` in a pattern matches a `*` in the value.
+    enum ValueKind {
+      // A plain value, e.g. a header value or a user name: `?` matches any one character, `*` too
+      case LiteralValue
+      // A name that ES can expand as a pattern: `?` does not match `*`, so a match covers each expansion
+      case NamePattern
+    }
+
+    def literal[A](f: A => String, aCaseSensitivity: CaseSensitivity = CaseSensitivity.Enabled): Matchable[A] =
+      instance(f, aCaseSensitivity, ValueKind.LiteralValue)
+
+    def namePattern[A](f: A => String, aCaseSensitivity: CaseSensitivity = CaseSensitivity.Enabled): Matchable[A] =
+      instance(f, aCaseSensitivity, ValueKind.NamePattern)
+
+    private def instance[A](f: A => String, aCaseSensitivity: CaseSensitivity, aValueKind: ValueKind): Matchable[A] =
       new Matchable[A] {
         override def show(t: A): String = f(t)
 
         override def caseSensitivity: CaseSensitivity = aCaseSensitivity
+
+        override def valueKind: ValueKind = aValueKind
       }
 
-    val caseSensitiveStringMatchable: Matchable[String] = Matchable.matchable(identity, CaseSensitivity.Enabled)
-    val caseInsensitiveStringMatchable: Matchable[String] = Matchable.matchable(identity, CaseSensitivity.Disabled)
+    private[matchers] def forStrings(caseSensitivity: CaseSensitivity, valueKind: ValueKind): Matchable[String] =
+      instance(identity, caseSensitivity, valueKind)
+
+    val caseSensitiveStringMatchable: Matchable[String] = Matchable.literal(identity, CaseSensitivity.Enabled)
+    val caseInsensitiveStringMatchable: Matchable[String] = Matchable.literal(identity, CaseSensitivity.Disabled)
   }
 
 }

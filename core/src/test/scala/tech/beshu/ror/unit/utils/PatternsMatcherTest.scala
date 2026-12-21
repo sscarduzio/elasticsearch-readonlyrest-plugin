@@ -28,6 +28,7 @@ import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
 import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.ScalaOps.toRootLowerCase
+import tech.beshu.ror.utils.StringPatternsMatcherJava
 
 class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyChecks {
 
@@ -39,9 +40,9 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
       workers = PosInt.ensuringValid(Runtime.getRuntime.availableProcessors())
     )
 
-  private val caseSensitiveStringMatchable: Matchable[String] = Matchable.matchable(identity, CaseSensitivity.Enabled)
+  private val caseSensitiveStringMatchable: Matchable[String] = Matchable.literal(identity, CaseSensitivity.Enabled)
   private val caseInsensitiveStringMatchable: Matchable[String] =
-    Matchable.matchable(identity, CaseSensitivity.Disabled)
+    Matchable.literal(identity, CaseSensitivity.Disabled)
 
   "match" should {
     "value matches pattern" in {
@@ -214,6 +215,26 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
     testMatchersShouldntMatchHaystack(matchers = List("*foo*"), haystack = "bar")
     testCaseInsensitiveMatchersShouldMatchHaystack(matchers = List("*APPLE*"), haystack = "green-apple-pie")
     testCaseInsensitiveMatchersShouldntMatchHaystack(matchers = List("*APPLE*"), haystack = "banana")
+  }
+
+  "a pattern with `?` and a value with `*` there" should {
+    val namePatternMatchable: Matchable[String] = Matchable.namePattern(identity, CaseSensitivity.Enabled)
+    "match when the value is a literal" in {
+      PatternsMatcher.create(List("blocked-?"))(caseSensitiveStringMatchable).`match`("blocked-*") shouldBe true
+      PatternsMatcher.create(List("blocked-?"))(caseSensitiveStringMatchable).`match`("blocked-a") shouldBe true
+    }
+    "not match when the value is a name pattern" in {
+      PatternsMatcher.create(List("logs-?"))(namePatternMatchable).`match`("logs-*") shouldBe false
+      PatternsMatcher.create(List("logs-?"))(namePatternMatchable).`match`("logs-a") shouldBe true
+    }
+    "keep the value kind in the Java String matcher and in its matcher of other patterns" in {
+      val namePatterns = new StringPatternsMatcherJava(PatternsMatcher.create(List("logs-?"))(namePatternMatchable))
+      namePatterns.`match`("logs-*") shouldBe false
+      namePatterns.withPatterns(java.util.Set.of("x-?")).`match`("x-*") shouldBe false
+      val literals = new StringPatternsMatcherJava(PatternsMatcher.create(List("logs-?"))(caseSensitiveStringMatchable))
+      literals.`match`("logs-*") shouldBe true
+      literals.withPatterns(java.util.Set.of("x-?")).`match`("x-*") shouldBe true
+    }
   }
 
   "complex patterns (a*b, Banana*Apple, a?b)" should {

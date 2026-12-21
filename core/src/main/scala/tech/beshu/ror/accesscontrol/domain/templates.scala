@@ -110,7 +110,7 @@ final case class TemplateNamePattern(value: NonEmptyString) extends EagerHashCod
 }
 
 object TemplateNamePattern {
-  implicit val matchableTemplateNamePattern: Matchable[TemplateNamePattern] = Matchable.matchable(_.value.value)
+  implicit val matchableTemplateNamePattern: Matchable[TemplateNamePattern] = Matchable.namePattern(_.value.value)
   val wildcard: TemplateNamePattern = TemplateNamePattern(nes("*"))
 
   extension (templateNamePattern: TemplateNamePattern) def stringify: String = templateNamePattern.value.value

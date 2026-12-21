@@ -26,6 +26,7 @@ import org.scalatest.time.{Seconds, Span}
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatestplus.scalacheck.ScalaCheckDrivenPropertyChecks
 import tech.beshu.ror.accesscontrol.matchers.WildcardPattern
+import tech.beshu.ror.accesscontrol.matchers.WildcardPattern.QuestionMark
 import tech.beshu.ror.utils.WildcardPatternGenerators.*
 
 class WildcardPatternTests
@@ -46,62 +47,68 @@ class WildcardPatternTests
     "match the examples" when {
       "`?` is a literal" in {
         forAll(commonExamples ++ literalQuestionMarkExamples) { (pattern, value, expected) =>
-          new WildcardPattern(pattern, singleCharWildcard = false).matches(value) should be(expected)
+          WildcardPattern(pattern, QuestionMark.PlainChar).matches(value) should be(expected)
         }
       }
       "`?` is a one-character wildcard" in {
         forAll(commonExamples ++ singleCharWildcardExamples) { (pattern, value, expected) =>
-          new WildcardPattern(pattern, singleCharWildcard = true).matches(value) should be(expected)
+          singleCharWildcardModes.foreach(WildcardPattern(pattern, _).matches(value) should be(expected))
+        }
+      }
+      "the value has `*` where the pattern has `?`" in {
+        forAll(starInValueExamples) { (pattern, value, anyChar, anyCharExceptStar) =>
+          WildcardPattern(pattern, QuestionMark.AnyChar).matches(value) should be(anyChar)
+          WildcardPattern(pattern, QuestionMark.AnyCharExceptStar).matches(value) should be(anyCharExceptStar)
         }
       }
     }
     "match a pattern without wildcards only to itself" in {
       forAll(genLiteral, genLiteral) { (pattern, value) =>
-        bothModes(pattern).foreach(_.matches(pattern) should be(true))
-        bothModes(pattern).foreach(_.matches(value) should be(pattern == value))
+        allModes(pattern).foreach(_.matches(pattern) should be(true))
+        allModes(pattern).foreach(_.matches(value) should be(pattern == value))
       }
     }
     "match `*` to any value" in {
       forAll(genAnyString) { value =>
-        bothModes("*").foreach(_.matches(value) should be(true))
+        allModes("*").foreach(_.matches(value) should be(true))
       }
     }
     "match `literal*` to the values that start with the literal" in {
       forAll(genLiteral, genAnyString) { (literal, value) =>
-        bothModes(s"$literal*").foreach(_.matches(value) should be(value.startsWith(literal)))
-        bothModes(s"$literal*").foreach(_.matches(literal + value) should be(true))
+        allModes(s"$literal*").foreach(_.matches(value) should be(value.startsWith(literal)))
+        allModes(s"$literal*").foreach(_.matches(literal + value) should be(true))
       }
     }
     "match `*literal` to the values that end with the literal" in {
       forAll(genLiteral, genAnyString) { (literal, value) =>
-        bothModes(s"*$literal").foreach(_.matches(value) should be(value.endsWith(literal)))
-        bothModes(s"*$literal").foreach(_.matches(value + literal) should be(true))
+        allModes(s"*$literal").foreach(_.matches(value) should be(value.endsWith(literal)))
+        allModes(s"*$literal").foreach(_.matches(value + literal) should be(true))
       }
     }
     "match `*literal*` to the values that contain the literal" in {
       forAll(genLiteral, genAnyString) { (literal, value) =>
-        bothModes(s"*$literal*").foreach(_.matches(value) should be(value.contains(literal)))
+        allModes(s"*$literal*").foreach(_.matches(value) should be(value.contains(literal)))
       }
     }
     "match a pattern to each value made from it" when {
       "each `*` becomes any text" in {
         forAll(genPatternAndInstance(singleCharWildcard = false)) { case (pattern, value) =>
-          new WildcardPattern(pattern, singleCharWildcard = false).matches(value) should be(true)
+          WildcardPattern(pattern, QuestionMark.PlainChar).matches(value) should be(true)
         }
       }
       "each `*` becomes any text and each `?` one character" in {
         forAll(genPatternAndInstance(singleCharWildcard = true)) { case (pattern, value) =>
-          new WildcardPattern(pattern, singleCharWildcard = true).matches(value) should be(true)
+          singleCharWildcardModes.foreach(WildcardPattern(pattern, _).matches(value) should be(true))
         }
       }
     }
-    "match the text of a requested pattern only when it matches each value of that pattern" in {
+    "with AnyCharExceptStar, match the text of a requested pattern only when it matches each value of that pattern" in {
       // A shrunk value is no longer made from the requested pattern
       given Shrink[(String, String, String)] = Shrink.shrinkAny
       forAll(genRequestedAndAllowedPattern.flatMap { case (requested, allowed) =>
         genInstance(requested, singleCharWildcard = true).map((requested, allowed, _))
       }) { case (requested, allowed, value) =>
-        val allowedPattern = new WildcardPattern(allowed, singleCharWildcard = true)
+        val allowedPattern = WildcardPattern(allowed, QuestionMark.AnyCharExceptStar)
         (!allowedPattern.matches(requested) || allowedPattern.matches(value)) should be(true)
       }
     }
@@ -109,8 +116,8 @@ class WildcardPatternTests
       forAll(genPatternAndInstance(singleCharWildcard = true)) { case (pattern, value) =>
         val minimalLength = pattern.count(_ != '*')
         whenever(minimalLength > 0) {
-          new WildcardPattern(pattern, singleCharWildcard = true).matches(value.take(minimalLength - 1)) should be(
-            false
+          singleCharWildcardModes.foreach(
+            WildcardPattern(pattern, _).matches(value.take(minimalLength - 1)) should be(false)
           )
         }
       }
@@ -120,10 +127,10 @@ class WildcardPatternTests
       "the value almost matches a pattern with many wildcards" in {
         val value = "a" * 10000
         failAfter(Span(10, Seconds)) {
-          new WildcardPattern("*a*a*a*a*a*b", singleCharWildcard = false).matches(value) should be(false)
-          new WildcardPattern("*a*a*a*a*a*c*b", singleCharWildcard = false).matches(value + "b") should be(false)
-          new WildcardPattern("*a?a*a?a*a?b", singleCharWildcard = true).matches(value) should be(false)
-          new WildcardPattern(s"*${"a" * 1000}b*", singleCharWildcard = false).matches(value) should be(false)
+          WildcardPattern("*a*a*a*a*a*b", QuestionMark.PlainChar).matches(value) should be(false)
+          WildcardPattern("*a*a*a*a*a*c*b", QuestionMark.PlainChar).matches(value + "b") should be(false)
+          WildcardPattern("*a?a*a?a*a?b", QuestionMark.AnyChar).matches(value) should be(false)
+          WildcardPattern(s"*${"a" * 1000}b*", QuestionMark.PlainChar).matches(value) should be(false)
         }
       }
     }
@@ -211,21 +218,26 @@ object WildcardPatternTests {
     ("a?*?b", "a1b", false),
     ("*a?c*", "xxabcxx", true),
     ("*a?c*", "xxacxx", false),
-    // `?` does not match `*`, because `*` in a requested pattern can stand for more than one character
-    ("logs-?", "logs-*", false),
-    ("a?c", "a*c", false),
-    ("*?", "*", false),
-    ("?*", "a*", true),
-    ("a*", "a?", true),
     // `?` matches one UTF-16 character, and the emoji is two
     ("?", "😀", false),
     ("??", "😀", true)
   )
 
-  private def bothModes(pattern: String) =
-    List(
-      new WildcardPattern(pattern, singleCharWildcard = false),
-      new WildcardPattern(pattern, singleCharWildcard = true)
-    )
+  // A `*` in the value: AnyChar reads it as one character, AnyCharExceptStar as a requested pattern
+  private val starInValueExamples = Table(
+    ("pattern", "value", "anyChar", "anyCharExceptStar"),
+    ("logs-?", "logs-*", true, false),
+    ("blocked-?", "blocked-*", true, false),
+    ("a?c", "a*c", true, false),
+    ("*?", "*", true, false),
+    ("?*", "a*", true, true),
+    ("a*", "a?", true, true),
+    ("a*", "a*", true, true)
+  )
+
+  private val singleCharWildcardModes = List(QuestionMark.AnyChar, QuestionMark.AnyCharExceptStar)
+
+  private def allModes(pattern: String) =
+    QuestionMark.values.toList.map(WildcardPattern(pattern, _))
 
 }
