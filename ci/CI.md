@@ -803,8 +803,8 @@ setup job, before any job pulls:
 
 | What the script finds | What the run pulls |
 |---|---|
-| the mirror cannot serve one part, or does not answer in time | Docker Hub |
-| the mirror serves every part | the mirror |
+| the mirror cannot serve one part, or does not answer in time | Docker Hub, by the same digest |
+| the mirror serves every part | the mirror, by digest |
 
 The script logs each part that the mirror cannot serve, with the HTTP code and the start of the body.
 The run does not retry the mirror. Docker Hub is the safe answer, so a miss costs speed only. `ci_setup`

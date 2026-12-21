@@ -91,6 +91,8 @@ printf 'plugins { id "base" }\n' > build.gradle
 tag3=$(ci/toolchains/toolchains-image.sh commit-tag)
 [ "$tag1" != "$tag3" ] || fail "real change did not change commit-tag"
 
+hub3="${tag3%:*}@$COMMIT_DIGEST"
+
 run_select() {
   local out
   : > "$MIRROR_LOG"
@@ -107,14 +109,14 @@ probed=$(sed -n 's/^blob //p' "$MIRROR_LOG" | sort | tr '\n' ' ')
 [ "$probed" = "$(blob 1) $(blob 2) $(blob 3) " ] || fail "case 2 probed blobs: $probed"
 ! grep -q "$(blob 91)" "$MIRROR_LOG" || fail "case 2 asked for the attestation manifest"
 
-# 3. Mirror off -> Docker Hub commit tag.
+# 3. Mirror off -> Docker Hub, commit image by digest.
 STUB_COMMIT_STATUS=200 ROR_DOCKER_HUB_MIRROR=false run_select
-[ "$IMAGE" = "$tag3" ] || fail "case 3 image=$IMAGE expected=$tag3"
+[ "$IMAGE" = "$hub3" ] || fail "case 3 image=$IMAGE expected=$hub3"
 [ "$MISSING" = "false" ] || fail "case 3 missing=$MISSING"
 
-# 4. Mirror 404 -> falls back to Docker Hub commit tag.
+# 4. Mirror 404 -> falls back to Docker Hub, commit image by digest.
 STUB_COMMIT_STATUS=200 STUB_MIRROR_STATUS=404 run_select
-[ "$IMAGE" = "$tag3" ] || fail "case 4 image=$IMAGE expected=$tag3"
+[ "$IMAGE" = "$hub3" ] || fail "case 4 image=$IMAGE expected=$hub3"
 [ "$MISSING" = "false" ] || fail "case 4 missing=$MISSING"
 
 # 5. Commit image missing (404) -> develop image via mirror, commit_image_missing=true.
@@ -122,14 +124,14 @@ STUB_COMMIT_STATUS=404 STUB_DEVELOP_STATUS=200 STUB_MIRROR_STATUS=200 run_select
 [ "$IMAGE" = "mirror.gcr.io/beshultd/ror-ci-toolchains@$DEVELOP_DIGEST" ] || fail "case 5 image=$IMAGE"
 [ "$MISSING" = "true" ] || fail "case 5 missing=$MISSING"
 
-# 6-9. The mirror serves the index but not a part a pull reads -> Docker Hub commit tag.
+# 6-9. The mirror serves the index but not a part a pull reads -> Docker Hub, commit image by digest.
 STUB_FAIL_BLOB=$(blob 3) run_select
-[ "$IMAGE" = "$tag3" ] || fail "case 6 (layer 429) image=$IMAGE"
+[ "$IMAGE" = "$hub3" ] || fail "case 6 (layer 429) image=$IMAGE"
 STUB_FAIL_MANIFEST=$PLATFORM run_select
-[ "$IMAGE" = "$tag3" ] || fail "case 7 (platform manifest 404) image=$IMAGE"
+[ "$IMAGE" = "$hub3" ] || fail "case 7 (platform manifest 404) image=$IMAGE"
 STUB_TIMEOUT_BLOB=$(blob 1) run_select
-[ "$IMAGE" = "$tag3" ] || fail "case 8 (config timeout) image=$IMAGE"
+[ "$IMAGE" = "$hub3" ] || fail "case 8 (config timeout) image=$IMAGE"
 STUB_CORRUPT=$PLATFORM run_select
-[ "$IMAGE" = "$tag3" ] || fail "case 9 (wrong manifest bytes) image=$IMAGE"
+[ "$IMAGE" = "$hub3" ] || fail "case 9 (wrong manifest bytes) image=$IMAGE"
 
 echo "PASS: toolchains-image select and commit-tag"

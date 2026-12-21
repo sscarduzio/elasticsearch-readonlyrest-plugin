@@ -140,8 +140,8 @@ is_develop_head() {
   [ -n "$develop_head" ] && [ "$develop_head" = "$(git rev-parse HEAD)" ]
 }
 
-# Selects the commit image, or the develop image when the commit image is missing, then chooses
-# mirror.gcr.io by digest or Docker Hub by tag. A mirror fault falls back to Docker Hub.
+# Selects the commit image, or the develop image when the commit image is missing, then pulls it by
+# digest from mirror.gcr.io or Docker Hub. A mirror fault falls back to Docker Hub with the same digest.
 select_image() {
   local commit_img image missing=false digest pull_ref
   commit_img=$(commit_tag)
@@ -154,12 +154,13 @@ select_image() {
     [ -n "$digest" ] || { ci_log "No image $image."; return 1; }
   fi
 
+  # A tag can move between jobs; the digest keeps every job on the image that this step checked.
   if ! mirror_is_on; then
     ci_log "This run skips the mirror: ROR_DOCKER_HUB_MIRROR is false."
-    pull_ref=$image
+    pull_ref="${image%:*}@${digest}"
   elif ! mirror_serves_image "$digest"; then
     ci_log "This run skips the mirror: ${MIRROR_HOST} cannot serve ${digest}."
-    pull_ref=$image
+    pull_ref="${image%:*}@${digest}"
   else
     pull_ref="${MIRROR_HOST}/${REPOSITORY}@${digest}"
   fi
