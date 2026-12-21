@@ -738,9 +738,9 @@ exception ends with the job.
 `ci/toolchains/toolchains-image.sh select` once, and the `&toolchains_container` anchor reads its
 output: the name to pull. Neither setup job holds a container itself: it is the job that picks one.
 
-A mirrored name carries the digest, not the tag: `mirror.gcr.io/beshultd/ror-ci-toolchains@sha256:…`.
-The jobs of one run start hours apart, and a tag can move between the check and a pull. A Docker Hub
-name keeps the tag, because no digest is proven in that case.
+The name carries the digest, not the tag, on both registries: `mirror.gcr.io/beshultd/ror-ci-toolchains@sha256:…`
+or `beshultd/ror-ci-toolchains@sha256:…`. The jobs of one run start hours apart, and a tag can move
+between the check and a pull. `select` reads the digest from Docker Hub, so the Docker Hub name uses it too.
 
 The image bakes the Gradle dependencies, so one image fits one state of the build files. Two tags,
 both with the prefix `PREFIX` of `ci/toolchains/toolchains-image.sh` (the JDK set and the Gradle version).
