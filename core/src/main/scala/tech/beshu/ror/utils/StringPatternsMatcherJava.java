@@ -28,12 +28,13 @@ public class StringPatternsMatcherJava {
 
   private final PatternsMatcher<String> underlyingMatcher;
 
-  // A String matcher with the patterns, the case sensitivity and the value kind of `matcher`
+  // A String matcher with the patterns, the case sensitivity and the star-in-value mode of
+  // `matcher`
   public StringPatternsMatcherJava(PatternsMatcher<?> matcher) {
     this.underlyingMatcher = PatternsMatcher$.MODULE$.createLike(matcher.patterns(), matcher);
   }
 
-  // A matcher of other patterns, with the case sensitivity and the value kind of this one
+  // A matcher of other patterns, with the case sensitivity and the star-in-value mode of this one
   public StringPatternsMatcherJava withPatterns(Set<String> patterns) {
     return new StringPatternsMatcherJava(
         PatternsMatcher$.MODULE$.createLike(

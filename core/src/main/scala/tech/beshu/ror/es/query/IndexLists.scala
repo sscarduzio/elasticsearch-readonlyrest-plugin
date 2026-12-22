@@ -20,7 +20,6 @@ import cats.data.NonEmptyList
 import cats.syntax.traverse.*
 import tech.beshu.ror.accesscontrol.domain.{ClusterIndexName, RequestedIndex}
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
-import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
 import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.ScalaOps.*
 
@@ -52,9 +51,8 @@ private[es] object IndexLists {
 
   // Literal values, so `?` matches `*`: more overlaps remove more names, which is the safe side here
   private def overlapping(one: ClusterIndexName, other: ClusterIndexName): Boolean = {
-    given Matchable[String] = Matchable.caseSensitiveStringMatchable
-    PatternsMatcher.create(Set(one.stringify)).`match`(other.stringify) ||
-    PatternsMatcher.create(Set(other.stringify)).`match`(one.stringify)
+    PatternsMatcher.forLiterals(Set(one.stringify)).`match`(other.stringify) ||
+    PatternsMatcher.forLiterals(Set(other.stringify)).`match`(one.stringify)
   }
 
 }
