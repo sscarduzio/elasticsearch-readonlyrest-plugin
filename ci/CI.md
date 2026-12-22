@@ -738,9 +738,9 @@ exception ends with the job.
 `ci/toolchains/toolchains-image.sh select` once, and the `&toolchains_container` anchor reads its
 output: the name to pull. Neither setup job holds a container itself: it is the job that picks one.
 
-A mirrored name carries the digest, not the tag: `mirror.gcr.io/beshultd/ror-ci-toolchains@sha256:…`.
-The jobs of one run start hours apart, and a tag can move between the check and a pull. A Docker Hub
-name keeps the tag, because no digest is proven in that case.
+The name carries the digest, not the tag, on both registries: `mirror.gcr.io/beshultd/ror-ci-toolchains@sha256:…`
+or `beshultd/ror-ci-toolchains@sha256:…`. The jobs of one run start hours apart, and a tag can move
+between the check and a pull. `select` reads the digest from Docker Hub, so the Docker Hub name uses it too.
 
 The image bakes the Gradle dependencies, so one image fits one state of the build files. Two tags,
 both with the prefix `PREFIX` of `ci/toolchains/toolchains-image.sh` (the JDK set and the Gradle version).
@@ -789,17 +789,27 @@ inputs, so a full rebuild does not delete images unless `cleanup` is also set. T
 cannot delete, so the job needs `DOCKER_HUB_DELETE_TOKEN`; without it, the job only lists the tags.
 
 `toolchains-image.sh select` then asks the mirror about the digest, not about the tag. A digest names
-the bytes, and a cache cannot answer it with the wrong image. One HEAD request goes to the mirror; it
-downloads no image:
+the bytes, and a cache cannot answer it with the wrong image. A good answer for the digest proves
+only that the mirror holds the index. Each part that a pull reads can still fail: the mirror gets a
+missing part from Docker Hub, and Google can refuse that request ("Quota exceeded for quota metric
+'Read requests to external upstream hosts…'"). The script thus asks the mirror for each part, in the
+setup job, before any job pulls:
+
+- the index and each platform manifest (not the attestation manifests, which docker does not pull),
+  and it checks that each body has the digest it asked for;
+- the first byte of the config and of each layer, in parallel. On a miss the mirror gets the whole
+  blob before it answers, so the request also fills the cache. A missing 60 MB blob took 2.4 s, and
+  0.3 s after that (measured 2026-12-19). Each blob request has 300 s.
 
 | What the script finds | What the run pulls |
 |---|---|
-| the mirror cannot serve the digest | Docker Hub |
-| the mirror serves the digest | the mirror |
+| the mirror cannot serve one part, or does not answer in time | Docker Hub, by the same digest |
+| the mirror serves every part | the mirror, by digest |
 
-Docker Hub is the safe answer, so a miss costs speed only. `ci_setup` and `release_setup` write the
-chosen image to the step summary, so the run page shows which registry a run used. A new image is not on the mirror
-at once: the run that built it pulls from Docker Hub (seen on the first build, 2026-11-24).
+The script logs each part that the mirror cannot serve, with the HTTP code and the start of the body.
+The run does not retry the mirror. Docker Hub is the safe answer, so a miss costs speed only. `ci_setup`
+and `release_setup` write the chosen image to the step summary, so the run page shows which registry a
+run used.
 
 The pull sends no credentials, on either path. `mirror.gcr.io` refuses a Docker Hub login, so the
 `credentials:` block must be absent when the name is mirrored. An empty value does not remove it.
