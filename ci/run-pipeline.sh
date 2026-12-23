@@ -53,8 +53,9 @@ task_cve_check() {
   # A CISA outage must not fail the scan: dependency-check reads a local copy of the list, or skips it.
   local kev_dir="${DEPENDENCY_CHECK_DATA_DIR:-$(pwd)/.dependency-check-data}/kev"
   ci/cve-kev-feed.sh "$kev_dir"
-  export ROR_CVE_KEV_FILE="$kev_dir/known_exploited_vulnerabilities.json"
-  [ -f "$ROR_CVE_KEV_FILE" ] || export ROR_CVE_KEV_FILE=""
+  # Use the file only when the helper found a valid copy; else dependency-check skips the list.
+  export ROR_CVE_KEV_FILE=""
+  [ "$(cut -f1 build/cve-scan-kev.tsv)" = unavailable ] || export ROR_CVE_KEV_FILE="$kev_dir/known_exploited_vulnerabilities.json"
 
   # Do not add --parallel here. dependencyCheckAnalyze runs in all 41 subprojects that apply
   # readonlyrest.base-common-conventions, and those subprojects share one H2 data directory.
