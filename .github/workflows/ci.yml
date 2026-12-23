@@ -157,14 +157,13 @@ jobs:
         run: ci/free-host-disk.sh
       # One gradle call for both tasks. Each writes its answer to a file under build/.
       # printTestMatrices reads the ES versions of the PR base commit with git, so the clone needs
-      # that commit. A failed fetch leaves it out, and the task then names no changed version.
+      # that commit. The changed versions are an addition, so a failed fetch does not stop the run.
       - name: Derive the ES majors and the test matrices
         env:
           # The commit that a PR starts from. Other runs have none.
           PR_BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
         run: |
           set -e
-          # For git in this container: ci-lib.sh makes the checkout a safe directory.
           source ci/ci-lib.sh
           if [ -n "$PR_BASE_COMMIT" ]; then
             git fetch --quiet --no-tags --depth=1 origin "$PR_BASE_COMMIT" || true

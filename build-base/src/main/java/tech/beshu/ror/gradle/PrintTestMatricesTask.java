@@ -148,7 +148,7 @@ public class PrintTestMatricesTask extends DefaultTask {
     return modules.stream().collect(Collectors.joining("\",\"", "[\"", "\"]"));
   }
 
-  /** The rows that `discover` adds to the e2e matrix, one per version. */
+  /** One JSON object per version, with the keys {@code ES_MODULE} and {@code ELK_VERSION}. */
   static String asJsonRows(List<ModuleVersion> versions) {
     return versions.stream()
         .map(
