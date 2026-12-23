@@ -49,7 +49,10 @@ private[es] object IndexLists {
     }
   }
 
-  private def overlapping(one: ClusterIndexName, other: ClusterIndexName): Boolean =
-    PatternsMatcher.create(Set(one)).`match`(other) || PatternsMatcher.create(Set(other)).`match`(one)
+  // Literal values, so `?` matches `*`: more overlaps remove more names, which is the safe side here
+  private def overlapping(one: ClusterIndexName, other: ClusterIndexName): Boolean = {
+    PatternsMatcher.forLiterals(Set(one.stringify)).`match`(other.stringify) ||
+    PatternsMatcher.forLiterals(Set(other.stringify)).`match`(one.stringify)
+  }
 
 }

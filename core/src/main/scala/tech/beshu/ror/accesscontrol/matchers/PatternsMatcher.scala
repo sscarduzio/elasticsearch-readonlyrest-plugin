@@ -24,6 +24,7 @@ trait PatternsMatcher[A] {
   type Conversion[B] = Function1[B, A]
 
   def caseSensitivity: CaseSensitivity
+  def starInValue: PatternsMatcher.StarInValue
   def patterns: Iterable[String]
 
   def `match`[B <: A](value: B): Boolean
@@ -39,6 +40,12 @@ trait PatternsMatcher[A] {
 
 object PatternsMatcher {
 
+  // What a `*` in a matched value means. It decides if `?` in a pattern matches that `*`.
+  enum StarInValue {
+    case Literal // a plain character, e.g. in a header value: `?` matches it
+    case Wildcard // ES expands it, e.g. in an index name: `?` does not match it
+  }
+
   object Conversion {
     def from[B, A](func: B => A): PatternsMatcher[A]#Conversion[B] = (a: B) => func(a)
   }
@@ -46,8 +53,32 @@ object PatternsMatcher {
   def create[T: Matchable](values: Iterable[T]): PatternsMatcher[T] =
     new GlobPatternsMatcher[T](values)
 
+  def forLiterals(
+      patterns: Iterable[String],
+      caseSensitivity: CaseSensitivity = CaseSensitivity.Enabled
+  ): PatternsMatcher[String] =
+    create(patterns)(
+      using Matchable.literal(identity, caseSensitivity)
+    )
+
+  def forNamePatterns(
+      patterns: Iterable[String],
+      caseSensitivity: CaseSensitivity = CaseSensitivity.Enabled
+  ): PatternsMatcher[String] =
+    create(patterns)(
+      using Matchable.namePattern(identity, caseSensitivity)
+    )
+
+  // A String matcher with the case sensitivity and the star-in-value mode of `like`
+  def createLike(patterns: Iterable[String], like: PatternsMatcher[?]): PatternsMatcher[String] =
+    like.starInValue match {
+      case StarInValue.Literal  => forLiterals(patterns, like.caseSensitivity)
+      case StarInValue.Wildcard => forNamePatterns(patterns, like.caseSensitivity)
+    }
+
   trait Matchable[T] extends Show[T] {
     def caseSensitivity: CaseSensitivity
+    def starInValue: StarInValue
   }
 
   object Matchable {
@@ -56,15 +87,25 @@ object PatternsMatcher {
         implicit instance: Matchable[A]
     ): Matchable[A] = instance
 
-    def matchable[A](f: A => String, aCaseSensitivity: CaseSensitivity = CaseSensitivity.Enabled): Matchable[A] =
+    def literal[A](f: A => String, aCaseSensitivity: CaseSensitivity = CaseSensitivity.Enabled): Matchable[A] =
+      instance(f, aCaseSensitivity, StarInValue.Literal)
+
+    def namePattern[A](f: A => String, aCaseSensitivity: CaseSensitivity = CaseSensitivity.Enabled): Matchable[A] =
+      instance(f, aCaseSensitivity, StarInValue.Wildcard)
+
+    private def instance[A](
+        f: A => String,
+        aCaseSensitivity: CaseSensitivity,
+        aStarInValue: StarInValue
+    ): Matchable[A] =
       new Matchable[A] {
         override def show(t: A): String = f(t)
 
         override def caseSensitivity: CaseSensitivity = aCaseSensitivity
+
+        override def starInValue: StarInValue = aStarInValue
       }
 
-    val caseSensitiveStringMatchable: Matchable[String] = Matchable.matchable(identity, CaseSensitivity.Enabled)
-    val caseInsensitiveStringMatchable: Matchable[String] = Matchable.matchable(identity, CaseSensitivity.Disabled)
   }
 
 }

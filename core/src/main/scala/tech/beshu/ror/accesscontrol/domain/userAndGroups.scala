@@ -51,7 +51,7 @@ object User {
     implicit def matchable(
         implicit caseSensitivity: CaseSensitivity
     ): Matchable[Id] =
-      Matchable.matchable(_.value.value, caseSensitivity)
+      Matchable.literal(_.value.value, caseSensitivity)
 
     implicit def eq(
         implicit caseSensitivity: CaseSensitivity
@@ -101,7 +101,7 @@ object GroupIdLike {
   }
 
   object GroupIdPattern {
-    implicit val matchable: Matchable[GroupIdPattern] = Matchable.matchable(_.value.value)
+    implicit val matchable: Matchable[GroupIdPattern] = Matchable.literal(_.value.value)
 
     def fromNes(value: NonEmptyString): GroupIdPattern = GroupIdPattern(value)
   }
@@ -115,7 +115,7 @@ object GroupIdLike {
     case GroupIdPattern(value) => value.value
   }
 
-  implicit val matchable: Matchable[GroupIdLike] = Matchable.matchable {
+  implicit val matchable: Matchable[GroupIdLike] = Matchable.literal {
     case GroupId(value)        => value.value
     case GroupIdPattern(value) => value.value
   }

@@ -18,6 +18,8 @@ package tech.beshu.ror.accesscontrol.matchers
 
 import tech.beshu.ror.accesscontrol.domain.CaseSensitivity
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
+import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.StarInValue
+import tech.beshu.ror.accesscontrol.matchers.WildcardPattern.QuestionMark
 import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.ScalaOps.{existsWith, toRootLowerCase}
 
@@ -28,10 +30,11 @@ private[matchers] class GlobPatternsMatcher[A: Matchable](val values: Iterable[A
   private val matchable: Matchable[A] = implicitly[Matchable[A]]
 
   override val caseSensitivity: CaseSensitivity = matchable.caseSensitivity
+  override val starInValue: StarInValue = matchable.starInValue
   override val patterns: Iterable[String] = values.map(matchable.show)
 
   private val ignoreCase: Boolean = caseSensitivity == CaseSensitivity.Disabled
-  private val compiled: Compiled = Compiled.from(patterns, ignoreCase)
+  private val compiled: Compiled = Compiled.from(patterns, ignoreCase, starInValue)
 
   override def `match`[B <: A](value: B): Boolean = {
     if (compiled.matchAll) true
@@ -95,8 +98,12 @@ private[matchers] object GlobPatternsMatcher {
 
   private object Compiled {
 
-    def from(patterns: Iterable[String], ignoreCase: Boolean): Compiled = {
+    def from(patterns: Iterable[String], ignoreCase: Boolean, starInValue: StarInValue): Compiled = {
       def norm(s: String) = if (ignoreCase) s.toRootLowerCase else s
+      val questionMark = starInValue match {
+        case StarInValue.Literal  => QuestionMark.AnyChar
+        case StarInValue.Wildcard => QuestionMark.AnyCharExceptStar
+      }
       val kinds = patterns.iterator.map(Kind.of).toVector
       new Compiled(
         matchAll = kinds.contains(Kind.All),
@@ -105,7 +112,7 @@ private[matchers] object GlobPatternsMatcher {
         suffixes = kinds.collect { case Kind.Suffix(p) => norm(p) }.toArray,
         infixes = kinds.collect { case Kind.Infix(p) => norm(p) }.toArray,
         complex = kinds.collect { case Kind.Complex(p) =>
-          new WildcardPattern(norm(p), singleCharWildcard = true)
+          WildcardPattern(norm(p), questionMark)
         }.toArray
       )
     }

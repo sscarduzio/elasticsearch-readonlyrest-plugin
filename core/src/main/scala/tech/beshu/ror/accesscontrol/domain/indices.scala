@@ -28,6 +28,7 @@ import tech.beshu.ror.accesscontrol.domain.ClusterIndexName.Remote.ClusterName
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
 import tech.beshu.ror.accesscontrol.matchers.WildcardPattern
+import tech.beshu.ror.accesscontrol.matchers.WildcardPattern.QuestionMark
 import tech.beshu.ror.accesscontrol.orders.requestedIndexOrder
 import tech.beshu.ror.accesscontrol.request.BaseEsContext
 import tech.beshu.ror.syntax.*
@@ -79,7 +80,7 @@ object IndexName {
   def fromNes(value: NonEmptyString): IndexName =
     IndexName.Pattern.fromString(value).getOrElse(IndexName.Full.fromNes(value))
 
-  implicit val matchableIndexName: Matchable[IndexName] = Matchable.matchable {
+  implicit val matchableIndexName: Matchable[IndexName] = Matchable.namePattern {
     case IndexName.Full(name)           => name
     case IndexName.Pattern(namePattern) => namePattern
   }
@@ -228,7 +229,7 @@ object ClusterIndexName {
       else nonexistentIndex
     } get
 
-    implicit val matchableClusterIndexNameLocal: Matchable[ClusterIndexName.Local] = Matchable.matchable(_.stringify)
+    implicit val matchableClusterIndexNameLocal: Matchable[ClusterIndexName.Local] = Matchable.namePattern(_.stringify)
   }
 
   final case class Remote(value: IndexName, cluster: ClusterName) extends ClusterIndexName with EagerHashCode
@@ -252,7 +253,7 @@ object ClusterIndexName {
       final case class Pattern private (value: NonEmptyString) extends ClusterName with EagerHashCode {
         // ES reads only "*" as a wildcard in the cluster part, so "?" matches only itself
         private[ror] lazy val esWildcardPattern: WildcardPattern =
-          new WildcardPattern(value.value, singleCharWildcard = false)
+          WildcardPattern(value.value, QuestionMark.PlainChar)
       }
 
       object Pattern {
@@ -282,7 +283,7 @@ object ClusterIndexName {
 
       val wildcard: ClusterName.Pattern = Pattern.unsafeFromNes(nes("*"))
 
-      implicit val matchableClusterName: Matchable[ClusterName] = Matchable.matchable(_.stringify)
+      implicit val matchableClusterName: Matchable[ClusterName] = Matchable.namePattern(_.stringify)
 
       extension (clusterName: ClusterName)
 
@@ -312,7 +313,8 @@ object ClusterIndexName {
       else s"${clusterName.stringify}:$nonexistentIndex"
     } get
 
-    implicit val matchableClusterIndexNameRemote: Matchable[ClusterIndexName.Remote] = Matchable.matchable(_.stringify)
+    implicit val matchableClusterIndexNameRemote: Matchable[ClusterIndexName.Remote] =
+      Matchable.namePattern(_.stringify)
   }
 
   def fromString(value: String): Option[ClusterIndexName] = {
@@ -326,7 +328,7 @@ object ClusterIndexName {
   def unsafeFromString(value: String): ClusterIndexName =
     fromString(value).getOrElse(throw new IllegalStateException(s"Cannot create an index name from '${value.show}'"))
 
-  implicit val matchableClusterIndexName: Matchable[ClusterIndexName] = Matchable.matchable(_.stringify)
+  implicit val matchableClusterIndexName: Matchable[ClusterIndexName] = Matchable.namePattern(_.stringify)
 
   implicit val eqIndexName: Eq[ClusterIndexName] = Eq.fromUniversalEquals
 

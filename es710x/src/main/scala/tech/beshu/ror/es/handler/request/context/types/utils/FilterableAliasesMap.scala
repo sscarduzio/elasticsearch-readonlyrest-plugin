@@ -20,7 +20,7 @@ import org.elasticsearch.cluster.metadata.AliasMetadata
 import org.elasticsearch.common.collect.ImmutableOpenMap
 import tech.beshu.ror.accesscontrol.domain.ClusterIndexName
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
-import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.{Conversion, Matchable}
+import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Conversion
 import tech.beshu.ror.es.handler.request.context.types.utils.FilterableAliasesMap.AliasesMap
 import tech.beshu.ror.es.utils.EsCollectionsScalaUtils.ImmutableOpenMapOps
 import tech.beshu.ror.utils.ScalaOps.*
@@ -30,7 +30,7 @@ import scala.language.implicitConversions
 
 class FilterableAliasesMap(val value: AliasesMap) extends AnyVal {
 
-  import FilterableAliasesMap.{conversion, matchable}
+  import FilterableAliasesMap.conversion
 
   def filterOutNotAllowedAliases(allowedAliases: Iterable[ClusterIndexName]): AliasesMap = {
     ImmutableOpenMapOps.from {
@@ -44,7 +44,7 @@ class FilterableAliasesMap(val value: AliasesMap) extends AnyVal {
   ) = {
     if (allowedAliases.isEmpty) List.empty
     else {
-      val matcher = PatternsMatcher.create(allowedAliases.stringify)
+      val matcher = PatternsMatcher.forLiterals(allowedAliases.stringify)
       responseIndicesNadAliases
         .map { case (indexName, aliasesList) =>
           val filteredAliases = matcher.filter(aliasesList.asSafeList)
@@ -57,7 +57,6 @@ class FilterableAliasesMap(val value: AliasesMap) extends AnyVal {
 
 object FilterableAliasesMap {
   private implicit val conversion: PatternsMatcher[String]#Conversion[AliasMetadata] = Conversion.from(_.alias())
-  private implicit val matchable: Matchable[String] = Matchable.caseSensitiveStringMatchable
 
   type AliasesMap = ImmutableOpenMap[String, java.util.List[AliasMetadata]]
 

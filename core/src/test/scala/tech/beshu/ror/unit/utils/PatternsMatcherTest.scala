@@ -25,9 +25,9 @@ import org.scalatest.wordspec.AnyWordSpec
 import org.scalatestplus.scalacheck.ScalaCheckDrivenPropertyChecks
 import tech.beshu.ror.accesscontrol.domain.CaseSensitivity
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
-import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
 import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.ScalaOps.toRootLowerCase
+import tech.beshu.ror.utils.StringPatternsMatcherJava
 
 class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyChecks {
 
@@ -39,16 +39,12 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
       workers = PosInt.ensuringValid(Runtime.getRuntime.availableProcessors())
     )
 
-  private val caseSensitiveStringMatchable: Matchable[String] = Matchable.matchable(identity, CaseSensitivity.Enabled)
-  private val caseInsensitiveStringMatchable: Matchable[String] =
-    Matchable.matchable(identity, CaseSensitivity.Disabled)
-
   "match" should {
     "value matches pattern" in {
       forAll("pattern and value") { (patternAndValue: PatternAndMatch) =>
         val value = patternAndValue.value
         val pattern = patternAndValue.pattern
-        val matcher = PatternsMatcher.create(List(pattern.string))(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List(pattern.string))
         matcher.`match`(value.value) shouldBe true
       }
     }
@@ -56,7 +52,7 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
       forAll("CaseVulnerableString") { (caseVulnerableString: CaseVulnerableString) =>
         val value = caseVulnerableString.value.toRootLowerCase
         val pattern = caseVulnerableString.value
-        val matcher = PatternsMatcher.create(List(pattern))(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List(pattern))
         matcher.`match`(value) shouldBe false
       }
     }
@@ -64,13 +60,13 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
       forAll("CaseVulnerableString") { (caseVulnerableString: CaseVulnerableString) =>
         val value = caseVulnerableString.value.toRootLowerCase
         val pattern = caseVulnerableString.value
-        val matcher = PatternsMatcher.create(List(pattern))(caseInsensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List(pattern), CaseSensitivity.Disabled)
         matcher.`match`(value) shouldBe true
       }
     }
     "value matches complex pattern case insensitive" in {
       // Complex patterns ('?', or '*' inside) go to the glob engine, not to the prefix/suffix/infix checks
-      val matcher = PatternsMatcher.create(List("*ADMIN*X", "us?r_ID"))(caseInsensitiveStringMatchable)
+      val matcher = PatternsMatcher.forLiterals(List("*ADMIN*X", "us?r_ID"), CaseSensitivity.Disabled)
       matcher.`match`("adminx") shouldBe true
       matcher.`match`("my_admin_box") shouldBe true
       matcher.`match`("USER_id") shouldBe true
@@ -78,27 +74,27 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
     }
     "value mismatches matches empty" in {
       forAll("haystack") { (haystack: String) =>
-        val matcher = PatternsMatcher.create(List.empty)(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List.empty)
         matcher.`match`(haystack) shouldBe false
       }
     }
     "haystack is pattern" in {
       forAll("haystack") { (haystack: String) =>
-        val matcher = PatternsMatcher.create(List(haystack))(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List(haystack))
         matcher.`match`(haystack) shouldBe true
       }
     }
     "haystack not in pattern" in {
       forAll("haystack", "pattern") { (haystack: String, patterns: NonEmptyList[String]) =>
         whenever(!patterns.toList.contains(haystack) && !patterns.toList.contains("*")) {
-          val matcher = PatternsMatcher.create(patterns.toList)(caseSensitiveStringMatchable)
+          val matcher = PatternsMatcher.forLiterals(patterns.toList)
           matcher.`match`(haystack) shouldBe false
         }
       }
     }
     "haystack among patterns" in {
       forAll("haystack", "pattern") { (haystack: String, patterns: NonEmptyList[String]) =>
-        val matcher = PatternsMatcher.create(haystack :: patterns.toList)(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(haystack :: patterns.toList)
         matcher.`match`(haystack) shouldBe true
       }
     }
@@ -108,25 +104,25 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
           val iterator = starReplacements // .iterator
           val string = patternParts.reduceLeftOption((a, b) => s"$a${iterator.next()}$b").get
           val pattern = patternParts.reduceLeftOption((a, b) => s"$a*$b").get
-          val matcher = PatternsMatcher.create(List(pattern))(caseSensitiveStringMatchable)
+          val matcher = PatternsMatcher.forLiterals(List(pattern))
           matcher.`match`(string) shouldBe true
       }
     }
     "pattern starts with star" in {
       forAll("randomString", "pattern") { (randomString: String, pattern: String) =>
-        val matcher = PatternsMatcher.create(List(s"*$pattern"))(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List(s"*$pattern"))
         matcher.`match`(s"$randomString$pattern") shouldBe true
       }
     }
     "pattern ends with star" in {
       forAll("randomString", "pattern") { (randomString: String, pattern: String) =>
-        val matcher = PatternsMatcher.create(List(s"$pattern*"))(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List(s"$pattern*"))
         matcher.`match`(s"$pattern$randomString") shouldBe true
       }
     }
     "pattern with middle star" in {
       forAll("randomString", "pattern1", "pattern2") { (randomString: String, pattern1: String, pattern2: String) =>
-        val matcher = PatternsMatcher.create(List(s"$pattern1*$pattern2"))(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List(s"$pattern1*$pattern2"))
         matcher.`match`(s"$pattern1$randomString$pattern2") shouldBe true
       }
     }
@@ -137,7 +133,7 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
       forAll("matchers", "haystack") { (matchers: List[String], haystack: Set[String]) =>
         // Filter out wildcard characters to ensure literal string matching
         val literalMatchers = matchers.filter(m => !m.contains('*') && !m.contains('?'))
-        val matcher = PatternsMatcher.create(literalMatchers)(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(literalMatchers)
         val result = matcher.filter(haystack)
         result shouldBe haystack.intersect(literalMatchers.toCovariantSet)
       }
@@ -146,28 +142,28 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
       forAll("matchers", "haystack") { (matchers: List[String], haystack: Set[String]) =>
         // Filter out wildcard characters to ensure literal string matching
         val literalMatchers = matchers.filter(m => !m.contains('*') && !m.contains('?'))
-        val matcher = PatternsMatcher.create(literalMatchers ++ haystack)(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(literalMatchers ++ haystack)
         val result = matcher.filter(haystack)
         result shouldBe haystack
       }
     }
     "should be empty if haystack is empty" in {
       forAll("matchers") { (matchers: List[String]) =>
-        val matcher = PatternsMatcher.create(matchers)(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(matchers)
         val result = matcher.filter(Set.empty)
         result should be(empty)
       }
     }
     "should be empty if matchers is empty" in {
       forAll("haystack") { (haystack: Set[String]) =>
-        val matcher = PatternsMatcher.create(Nil)(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(Nil)
         val result = matcher.filter(haystack)
         result should be(empty)
       }
     }
     "should return all items when '*' pattern is present" in {
       forAll("haystack") { (haystack: Set[String]) =>
-        val matcher = PatternsMatcher.create(List("*"))(caseSensitiveStringMatchable)
+        val matcher = PatternsMatcher.forLiterals(List("*"))
         matcher.filter(haystack) shouldBe haystack
       }
     }
@@ -216,6 +212,27 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
     testCaseInsensitiveMatchersShouldntMatchHaystack(matchers = List("*APPLE*"), haystack = "banana")
   }
 
+  "a pattern with `?` and a value with `*` there" should {
+    "match when the value is a literal" in {
+      val matcher = PatternsMatcher.forLiterals(List("blocked-?"))
+      matcher.`match`("blocked-*") shouldBe true
+      matcher.`match`("blocked-a") shouldBe true
+    }
+    "not match when the value is a name pattern" in {
+      val matcher = PatternsMatcher.forNamePatterns(List("logs-?"))
+      matcher.`match`("logs-*") shouldBe false
+      matcher.`match`("logs-a") shouldBe true
+    }
+    "keep the star-in-value mode in the Java String matcher and in its matcher of other patterns" in {
+      val namePatterns = new StringPatternsMatcherJava(PatternsMatcher.forNamePatterns(List("logs-?")))
+      namePatterns.`match`("logs-*") shouldBe false
+      namePatterns.withPatterns(java.util.Set.of("x-?")).`match`("x-*") shouldBe false
+      val literals = new StringPatternsMatcherJava(PatternsMatcher.forLiterals(List("logs-?")))
+      literals.`match`("logs-*") shouldBe true
+      literals.withPatterns(java.util.Set.of("x-?")).`match`("x-*") shouldBe true
+    }
+  }
+
   "complex patterns (a*b, Banana*Apple, a?b)" should {
     testMatchersShouldMatchHaystack(matchers = List("Banana*Apple"), haystack = "BananaPearApple")
     testMatchersShouldntMatchHaystack(matchers = List("Banana*Apple"), haystack = "PearBananaApple")
@@ -257,7 +274,7 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
       result: Boolean
   ): Unit = {
     s"$haystack should${if (!result) "n't" else ""} match $matchers (case insensitive)" in {
-      val matcher = PatternsMatcher.create(matchers)(caseInsensitiveStringMatchable)
+      val matcher = PatternsMatcher.forLiterals(matchers, CaseSensitivity.Disabled)
       matcher.`match`(haystack) shouldBe result
     }
   }
@@ -270,7 +287,7 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
 
   private def testMatchersMatchHaystack(matchers: List[String], haystack: String, result: Boolean): Unit = {
     s"$haystack should${if (!result) "n't" else ""} match $matchers" in {
-      val matcher = PatternsMatcher.create(matchers)(caseSensitiveStringMatchable)
+      val matcher = PatternsMatcher.forLiterals(matchers)
       matcher.`match`(haystack) shouldBe result
     }
   }

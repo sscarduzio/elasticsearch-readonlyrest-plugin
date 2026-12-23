@@ -36,14 +36,26 @@ object WildcardPatternGenerators {
   def genPatternAndInstance(singleCharWildcard: Boolean, starText: Gen[String] = genStarText): Gen[(String, String)] =
     for {
       pattern <- Gen.frequency(19 -> genString(alphabet, 10), 1 -> genString(alphabet, 60))
-      value <- Gen
-        .sequence[List[String], String](pattern.toList.map {
-          case '*'                       => starText
-          case '?' if singleCharWildcard => Gen.oneOf(literals).map(_.take(1))
-          case c                         => Gen.const(c.toString)
-        })
-        .map(_.mkString)
+      value <- genInstance(pattern, singleCharWildcard, starText)
     } yield (pattern, value)
+
+  def genInstance(pattern: String, singleCharWildcard: Boolean, starText: Gen[String] = genStarText): Gen[String] =
+    Gen
+      .sequence[List[String], String](pattern.toList.map {
+        case '*'                       => starText
+        case '?' if singleCharWildcard => Gen.oneOf(literals).map(_.take(1))
+        case c                         => Gen.const(c.toString)
+      })
+      .map(_.mkString)
+
+  // A requested pattern and an allowed pattern made from it: each character stays, or becomes `?` or `*`.
+  val genRequestedAndAllowedPattern: Gen[(String, String)] =
+    for {
+      requested <- genString(Vector("a", "b", "*", "?"), 8)
+      allowed <- Gen
+        .sequence[List[String], String](requested.toList.map(c => Gen.oneOf(c.toString, "?", "*")))
+        .map(_.mkString)
+    } yield (requested, allowed)
 
   private def genString(symbols: Vector[String], maxLength: Int): Gen[String] =
     Gen.choose(0, maxLength).flatMap(Gen.listOfN(_, Gen.oneOf(symbols))).map(_.mkString)
