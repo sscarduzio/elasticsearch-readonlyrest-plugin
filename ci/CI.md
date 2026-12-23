@@ -87,7 +87,7 @@ that stops the plugin reading `/usr/share/elasticsearch` to verify its own patch
 | `it_windows` | integration tests on native-Windows ES | module selection follows the [test matrix policy](#test-matrix-policy) |
 | `unit_tests_windows` | the same `core_tests` task on Windows: core and `ror-tools`, whose CLI reads native-Windows paths | manual `run_all_tests_on_windows` |
 | `e2e_order_kbn_images` | dispatches the ROR KBN dev image build **and waits for it** | selected runs |
-| `e2e_build_es_images` | builds + publishes this repo's ROR ES dev image, one job per module | selected runs |
+| `e2e_build_es_images` | builds + publishes this repo's ROR ES dev image, one job per matrix row | selected runs |
 | `e2e_tests` | Cypress e2e suite, one job per selected ES module | selected runs; see the [test matrix policy](#test-matrix-policy) |
 | `build_ror` | builds all plugin zips + bytecode-reuse guard, one job per ES major | PRs |
 
@@ -280,7 +280,7 @@ A workflow must not work out a fact the build already knows. These Gradle tasks 
 | `printEsVersionsForModule` | the base version of each group, and every version of one module | `<module>/build/es-modules/versions.txt` |
 | `printNewestEsVersionForModule` | the newest version of one module | `<module>/build/es-modules/newest-version.txt` |
 | `printAllSupportedEsVersions` | every ES version ROR supports | `build/es-modules/es-versions.txt` |
-| `printTestMatrices` | which ES modules each test matrix covers, per [policy](#test-matrix-policy) | `build/ci-matrices/<name>.json` |
+| `printTestMatrices` | which ES modules each test matrix covers, per [policy](#test-matrix-policy), and which ES versions a PR adds (`-PprBaseCommit`) | `build/ci-matrices/<name>.json` |
 | `printPluginVersionKind` | the kind of the configured `pluginVersion` | stdout: `release`, `pre_release` or `critical` |
 
 Every task but the last writes a file, and a caller must read that file, not gradle stdout —
@@ -316,7 +316,7 @@ matrix rule in a second place, and the two would drift.
 | `build_matrix` | `build_ror` | `{"include":[{"ES_MAJOR":"9"},…]}` |
 | `it_linux_matrix` | `it_linux` | `{"include":[{"ES_MODULE":"es94x"},…]}` |
 | `it_windows_matrix` | `it_windows` | `{"include":[{"ES_MODULE":"es94x"},…]}` |
-| `e2e_matrix` | the three e2e jobs | `{"include":[{"ES_MODULE":"es94x"},…]}` |
+| `e2e_matrix` | the three e2e jobs | `{"include":[{"ES_MODULE":"es94x"},…,{"ES_MODULE":"es94x","ELK_VERSION":"9.5.9"}]}` |
 
 An empty matrix does not skip its job by itself. GitHub evaluates `strategy` before it creates the
 job, and `{"include":[]}` stops the run with "Matrix vector 'include' does not contain any values".
@@ -331,16 +331,20 @@ with `jq -c` — keep the `-c`, because multi-line JSON matches no guard and eve
 red. `PrintTestMatricesTask` emits the bare `[]` that `as_matrix` wraps, and `discover` also assigns
 `[]` directly for a draft PR and for an unselected manual action.
 
-`e2e_matrix` holds the same one key as the others. `e2e_order_kbn_images` also reads it, though it
-does not fan out over it: it has no matrix of its own, and one dispatch covers every version.
+`e2e_matrix` holds the same one key as the others. On a ready PR it also holds one row for each ES
+version that the PR adds, with the key `ELK_VERSION` next to `ES_MODULE`. `e2e_order_kbn_images` also
+reads it, though it does not fan out over it: it has no matrix of its own, and one dispatch covers
+every version.
 `build_ror` reads no matrix here — it reads `needs.e2e_build_es_images.result == 'skipped'`, because
 it must tell "no e2e in this run" from "e2e failed".
 
-The ELK version of a module is not in the matrix. It comes from the module, with
+A row with `ELK_VERSION` tests that version. The ELK version of every other row is not in the
+matrix. It comes from the module, with
 `e2e_elk_version_for_module` in `ci/e2e-tests-lib.sh` (`:esXXXx:printNewestEsVersionForModule`).
 `e2e_order_kbn_images` resolves all of them in one step, because its single dispatch covers every
 version, and gives them to `e2e_tests` as the output `elk_version_by_module`. `e2e_build_es_images`
-resolves its own row. `discover` stays at one Gradle call, so no test job waits for a lookup only e2e
+resolves its own row. A job of a row with `ELK_VERSION` is named after the version, so the module rows
+keep their job names. `discover` stays at one Gradle call, so no test job waits for a lookup only e2e
 needs.
 
 It is the workflow, not the build, that picks which matrix a run takes: only the workflow knows the
@@ -365,7 +369,7 @@ module in the middle of that major's list, newest first.
 | Development stage | Linux integration tests | Windows integration tests | E2E tests |
 |---|---|---|---|
 | Draft PR | Newest module for each ES major version | Not run | Not run |
-| Ready PR | Fewer than 10 modules: oldest and newest. 10 or more modules: oldest, middle, and newest | Newest module for each ES major version | Newest module for each ES major version |
+| Ready PR | Fewer than 10 modules: oldest and newest. 10 or more modules: oldest, middle, and newest | Newest module for each ES major version | Newest module for each ES major version, and each ES version that the PR adds |
 | `develop`, `master`, or `epic/**` | All modules | Oldest and newest modules for each ES major version | Newest module for each ES major version |
 | Merge-back of `master` into `develop` | The Ready-PR selection | Newest module for each ES major version | Newest module for each ES major version |
 
@@ -378,7 +382,14 @@ holds, and an untested pick moves to the nearest tested module — so the exclus
 modules run, never how many. A major with one module selects it once. A manual action can select the
 full Linux or Windows matrix. To release without tests, dispatch `release.yml`.
 
-To see what a change does to the matrices, run `./gradlew printTestMatrices --quiet`. To change the
+An ES version that a PR adds is one that a module's `supportedEsVersions` lists, and that the same
+module did not list at the PR base commit: a new version, or one that moved from another module. It
+gets no row when the newest module of its major already tests it, or when its major is ES 6.
+`printTestMatrices` reads the base with git, and `discover` fetches that commit for it. When the
+clone does not have the commit, the task warns and adds no row.
+
+To see what a change does to the matrices, run `./gradlew printTestMatrices --quiet`, with
+`-PprBaseCommit=<sha>` for the rows of the ES versions that a PR adds. To change the
 policy, change `TestMatrixPolicy` and this table together. Adding or removing a module changes which
 `it_linux_*`, `it_win_*` and `e2e_*` jobs a run reports, so check branch protection when the policy
 itself changes.
@@ -427,16 +438,16 @@ Three jobs, each with one responsibility, under `discover`:
 ```
 discover                       publish the e2e module matrix
    ├── e2e_order_kbn_images    dispatch the ROR KBN build, wait for it, verify the images  ─┐ in
-   └── e2e_build_es_images     build + publish the ROR ES image, one job per module         ─┘ parallel
+   └── e2e_build_es_images     build + publish the ROR ES image, one job per matrix row     ─┘ parallel
           └── e2e_tests        stack + Cypress only
 ```
 
-- `discover` publishes the module matrix. It resolves no ELK version, orders nothing and builds
-  nothing.
+- `discover` publishes the module matrix, with the rows of the ES versions that a ready PR adds. It
+  resolves no ELK version, orders nothing and builds nothing.
 - `e2e_order_kbn_images` sends **one** dispatch for all versions. Then it waits for that run, in the
   same shell. At the end it checks the registry for every image.
 - `e2e_build_es_images` builds and pushes the ROR ES dev image from **this** commit, one job per
-  module. It uses the same `publish_ror_es_prebuild_plugin` helper as the standalone pre-build task,
+  matrix row. It uses the same `publish_ror_es_prebuild_plugin` helper as the standalone pre-build task,
   so the sha-frozen-image skip still applies. It builds for `linux/amd64` only, the platform of the
   `e2e_tests` runner (`ROR_CUSTOM_DOCKER_PLATFORMS`). The skip reuses an image only when it holds
   every platform of the build.

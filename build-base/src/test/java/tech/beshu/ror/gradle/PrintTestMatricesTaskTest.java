@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
+import tech.beshu.ror.gradle.utils.ChangedEsVersions.ModuleVersion;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -109,6 +110,51 @@ class PrintTestMatricesTaskTest {
         List.copyOf(PrintTestMatricesTask.matricesFor(threeMajors()).keySet()));
   }
 
+  // --- the changed ES versions of a ready PR ---
+
+  @Test
+  void aVersionThatThePrAddsGetsARow() {
+    Map<String, List<String>> base = Map.of("es99x", List.of("9.9.0"), "es95x", List.of("9.5.0"));
+    Project root = ProjectBuilder.builder().build();
+    addModule(root, "es99x", "9.9.0");
+    addModule(root, "es95x", "9.5.0, 9.5.1");
+
+    assertEquals(
+        List.of(new ModuleVersion("es95x", "9.5.1")),
+        PrintTestMatricesTask.e2eChangedVersions(root, base));
+  }
+
+  // e2e_full tests the newest version of es99x already, so a second leg would test it twice.
+  @Test
+  void aVersionThatAnE2eModuleTestsGetsNoRow() {
+    Map<String, List<String>> base = Map.of("es99x", List.of("9.9.0"));
+    Project root = ProjectBuilder.builder().build();
+    addModule(root, "es99x", "9.9.0, 9.9.1");
+
+    assertEquals(List.of(), PrintTestMatricesTask.e2eChangedVersions(root, base));
+  }
+
+  @Test
+  void anEs6VersionGetsNoRow() {
+    Map<String, List<String>> base = Map.of("es99x", List.of("9.9.0"), "es61x", List.of("6.1.0"));
+    Project root = ProjectBuilder.builder().build();
+    addModule(root, "es99x", "9.9.0");
+    addModule(root, "es61x", "6.1.0, 6.1.1");
+    addModule(root, "es60x", "6.0.0");
+
+    assertEquals(List.of(), PrintTestMatricesTask.e2eChangedVersions(root, base));
+  }
+
+  @Test
+  void eachRowNamesItsModuleAndItsVersion() {
+    assertEquals("[]", PrintTestMatricesTask.asJsonRows(List.of()));
+    assertEquals(
+        "[{\"ES_MODULE\":\"es94x\",\"ELK_VERSION\":\"9.5.9\"},"
+            + "{\"ES_MODULE\":\"es818x\",\"ELK_VERSION\":\"8.19.27\"}]",
+        PrintTestMatricesTask.asJsonRows(
+            List.of(new ModuleVersion("es94x", "9.5.9"), new ModuleVersion("es818x", "8.19.27"))));
+  }
+
   // --- the files ci.yml reads ---
 
   // Literal JSON on the right, never asJsonArray: a test that builds the expected text with the
@@ -128,7 +174,8 @@ class PrintTestMatricesTaskTest {
                     + "\"es92x\",\"es91x\",\"es90x\",\"es82x\",\"es81x\",\"es80x\"]",
             "win_it_master_or_develop", "[\"es99x\",\"es90x\",\"es82x\",\"es80x\"]",
             "win_it_pr_ready", "[\"es99x\",\"es82x\"]",
-            "e2e_full", "[\"es99x\",\"es82x\"]");
+            "e2e_full", "[\"es99x\",\"es82x\"]",
+            "e2e_pr_changed_versions", "[]");
 
     assertEquals(expected, writtenMatrixFiles(threeMajors()));
   }
@@ -139,7 +186,7 @@ class PrintTestMatricesTaskTest {
   void aProjectWithNoEsModuleWritesEmptyArrays() throws Exception {
     Map<String, String> written = writtenMatrixFiles(ProjectBuilder.builder().build());
 
-    assertEquals(7, written.size());
+    assertEquals(8, written.size());
     written.forEach((name, json) -> assertEquals("[]", json, name));
   }
 

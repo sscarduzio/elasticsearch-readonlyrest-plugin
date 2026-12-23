@@ -156,12 +156,25 @@ jobs:
       - name: Free host disk
         run: ci/free-host-disk.sh
       # One gradle call for both tasks. Each writes its answer to a file under build/.
+      # printTestMatrices reads the ES versions of the PR base commit with git, so the clone needs
+      # that commit. A failed fetch leaves it out, and the task then names no changed version.
       - name: Derive the ES majors and the test matrices
-        run: ./gradlew --no-daemon -q printEsMajors printTestMatrices
+        env:
+          # The commit that a PR starts from. Other runs have none.
+          PR_BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -e
+          # For git in this container: ci-lib.sh makes the checkout a safe directory.
+          source ci/ci-lib.sh
+          if [ -n "$PR_BASE_COMMIT" ]; then
+            git fetch --quiet --no-tags --depth=1 origin "$PR_BASE_COMMIT" || true
+          fi
+          ./gradlew --no-daemon -q printEsMajors printTestMatrices "-PprBaseCommit=$PR_BASE_COMMIT"
       - id: matrices
         env:
           IS_RELEASE_BRANCH: ${{ needs.ci_setup.outputs.is_release_branch }}
           IS_EPIC_BRANCH: ${{ needs.ci_setup.outputs.is_epic_branch }}
+          IS_PR: ${{ github.event_name == 'pull_request' }}
           IS_PR_DRAFT: ${{ github.event.pull_request.draft == true }}
           IS_MERGE_BACK: ${{ needs.ci_setup.outputs.is_merge_back }}
           MANUAL_RUN_ACTION: ${{ needs.ci_setup.outputs.manual_action }}
@@ -172,7 +185,7 @@ jobs:
           set -e
           source ci/ci-lib.sh
 
-          read_modules() {
+          read_matrix() {
             local file=build/ci-matrices/$1.json
             [ -s "$file" ] || { echo "::error::printTestMatrices wrote no $1 matrix." >&2; return 1; }
             cat "$file"
@@ -193,17 +206,17 @@ jobs:
           if ! is_action_selected run_all_tests_on_linux; then
             LINUX='[]'
           elif [ "$IS_PR_DRAFT" = "true" ]; then
-            LINUX=$(read_modules linux_it_pr_draft)
+            LINUX=$(read_matrix linux_it_pr_draft)
           elif [ "$IS_MERGE_BACK" = "true" ]; then
-            LINUX=$(read_modules linux_it_pr_ready)
+            LINUX=$(read_matrix linux_it_pr_ready)
           elif is_action_chosen run_all_tests_on_linux; then
-            LINUX=$(read_modules linux_it_full)
+            LINUX=$(read_matrix linux_it_full)
           elif [ "$IS_RELEASE_BRANCH" = "true" ]; then
-            LINUX=$(read_modules linux_it_full)
+            LINUX=$(read_matrix linux_it_full)
           elif [ "$IS_EPIC_BRANCH" = "true" ]; then
-            LINUX=$(read_modules linux_it_full)
+            LINUX=$(read_matrix linux_it_full)
           else
-            LINUX=$(read_modules linux_it_pr_ready)
+            LINUX=$(read_matrix linux_it_pr_ready)
           fi
 
           if ! is_action_selected run_all_tests_on_windows; then
@@ -214,23 +227,31 @@ jobs:
             # A copy of the repo pays for Windows minutes, so it runs them only on a manual choice.
             WINDOWS='[]'
           elif [ "$IS_MERGE_BACK" = "true" ]; then
-            WINDOWS=$(read_modules win_it_pr_ready)
+            WINDOWS=$(read_matrix win_it_pr_ready)
           elif is_action_chosen run_all_tests_on_windows; then
-            WINDOWS=$(read_modules win_it_full)
+            WINDOWS=$(read_matrix win_it_full)
           elif [ "$IS_RELEASE_BRANCH" = "true" ]; then
-            WINDOWS=$(read_modules win_it_master_or_develop)
+            WINDOWS=$(read_matrix win_it_master_or_develop)
           elif [ "$IS_EPIC_BRANCH" = "true" ]; then
-            WINDOWS=$(read_modules win_it_master_or_develop)
+            WINDOWS=$(read_matrix win_it_master_or_develop)
           else
-            WINDOWS=$(read_modules win_it_pr_ready)
+            WINDOWS=$(read_matrix win_it_pr_ready)
           fi
 
+          # The newest module of each major does not test the ES versions that a ready PR adds, so
+          # each one gets its own row.
           if ! is_action_selected run_e2e_tests; then
             E2E='[]'
+            E2E_CHANGED_VERSIONS='[]'
           elif [ "$IS_PR_DRAFT" = "true" ]; then
             E2E='[]'
+            E2E_CHANGED_VERSIONS='[]'
+          elif [ "$IS_PR" = "true" ]; then
+            E2E=$(read_matrix e2e_full)
+            E2E_CHANGED_VERSIONS=$(read_matrix e2e_pr_changed_versions)
           else
-            E2E=$(read_modules e2e_full)
+            E2E=$(read_matrix e2e_full)
+            E2E_CHANGED_VERSIONS='[]'
           fi
 
           if [ "$IS_OFFICIAL_REPO" = "true" ]; then
@@ -247,7 +268,8 @@ jobs:
             echo "build=$MAJORS"
             echo "linux=$(as_matrix ES_MODULE "$LINUX")"
             echo "windows=$(as_matrix ES_MODULE "$WINDOWS")"
-            echo "e2e_matrix=$(as_matrix ES_MODULE "$E2E")"
+            echo "e2e_matrix=$(as_matrix ES_MODULE "$E2E" |
+              jq -c --argjson rows "$E2E_CHANGED_VERSIONS" '.include += $rows')"
             echo "e2e_execution=$E2E_EXECUTION"
           } >> "$GITHUB_OUTPUT"
 
@@ -255,7 +277,7 @@ jobs:
             echo "ES majors: $MAJORS"
             echo "Linux IT: $LINUX"
             echo "Windows IT: $WINDOWS"
-            echo "E2E: $E2E ($E2E_EXECUTION_MODE)"
+            echo "E2E: $E2E, changed versions: $E2E_CHANGED_VERSIONS ($E2E_EXECUTION_MODE)"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ── OPTIONAL_CHECKS: CVE ───────────────────────────────────────────────────
@@ -550,15 +572,17 @@ jobs:
 
       - name: Free host disk
         run: ci/free-host-disk.sh
+      # A row with an ELK_VERSION names its version. Every other row tests the newest version of its
+      # module.
       - name: Resolve the ELK version of every e2e module
         id: versions
         env:
-          E2E_ES_MODULES: ${{ join(fromJSON(needs.discover.outputs.e2e_matrix).include.*.ES_MODULE, ' ') }}
+          E2E_MATRIX: ${{ needs.discover.outputs.e2e_matrix }}
         run: |
           set -e
           source ci/e2e-tests-lib.sh
           ELK_VERSION_BY_MODULE='{}'
-          for module in $E2E_ES_MODULES; do
+          for module in $(jq -r '.include[] | select(.ELK_VERSION == null) | .ES_MODULE' <<<"$E2E_MATRIX"); do
             version=$(e2e_elk_version_for_module "$module") || exit $?
             echo ">>> $module -> ELK $version"
             ELK_VERSION_BY_MODULE=$(jq -c --arg m "$module" --arg v "$version" '. + {($m): $v}' <<<"$ELK_VERSION_BY_MODULE")
@@ -569,6 +593,7 @@ jobs:
         env:
           ROR_TASK: order_e2e_kbn_images
           ELK_VERSION_BY_MODULE: ${{ steps.versions.outputs.elk_version_by_module }}
+          E2E_MATRIX: ${{ needs.discover.outputs.e2e_matrix }}
           ROR_KBN_TARGET_BRANCH: ${{ github.head_ref || github.ref_name }}
           ROR_KBN_FALLBACK_BRANCH: ${{ needs.ci_setup.outputs.base_branch }}
           E2E_BUILD_ID: ${{ needs.ci_setup.outputs.unique_build_id }}
@@ -579,7 +604,8 @@ jobs:
           GHCR_TOKEN: ${{ secrets.ROR_GH_TOKEN }}
         run: |
           set -e
-          E2E_ELK_VERSIONS=$(jq -r '[.[]] | join(" ")' <<<"$ELK_VERSION_BY_MODULE")
+          E2E_ELK_VERSIONS=$(jq -r --argjson matrix "$E2E_MATRIX" \
+            '[.[]] + [$matrix.include[].ELK_VERSION // empty] | join(" ")' <<<"$ELK_VERSION_BY_MODULE")
           export E2E_ELK_VERSIONS
           source ci/configure-docker.sh
           with_configured_docker ci/run-pipeline.sh
@@ -592,9 +618,9 @@ jobs:
           id: e2e_order_kbn_images
 
   # ── E2E_BUILD_ES_IMAGES (this repo's build) ───────────────────────────────
-  # Builds and publishes this repo's ROR ES dev image. One job per module, under the per-run tag.
+  # Builds and publishes this repo's ROR ES dev image. One job per matrix row, under the per-run tag.
   e2e_build_es_images:
-    name: build_es_${{ matrix.ES_MODULE }}
+    name: build_es_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
     needs: [ ci_setup, discover ]
     # Same reason as it_linux.
     if: needs.discover.outputs.e2e_matrix != '{"include":[]}'
@@ -610,7 +636,7 @@ jobs:
       - name: Start host telemetry
         uses: ./.github/actions/host-telemetry-start
         with:
-          id: e2e_build_es_${{ matrix.ES_MODULE }}
+          id: e2e_build_es_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
 
       - name: Free host disk
         run: ci/free-host-disk.sh
@@ -618,6 +644,7 @@ jobs:
         env:
           ROR_TASK: build_e2e_es_image
           E2E_ES_MODULE: ${{ matrix.ES_MODULE }}
+          E2E_ELK_VERSION: ${{ matrix.ELK_VERSION }}
           ROR_CUSTOM_DOCKER_PLATFORMS: linux/amd64
           E2E_BUILD_ID: ${{ needs.ci_setup.outputs.unique_build_id }}
           DOCKER_REGISTRY_USER: ${{ secrets.DOCKER_HUB_USER }}
@@ -633,13 +660,13 @@ jobs:
         if: always()
         uses: ./.github/actions/host-telemetry-report
         with:
-          id: e2e_build_es_${{ matrix.ES_MODULE }}
+          id: e2e_build_es_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
 
   # ── E2E_TESTS (docker env) ────────────────────────────────────────────────
-  # Cypress e2e suite, one job per module. Both dev images are already in the registry:
+  # Cypress e2e suite, one job per matrix row. Both dev images are already in the registry:
   # e2e_order_kbn_images checked the ROR KBN one, e2e_build_es_images published the ROR ES one.
   e2e_tests:
-    name: e2e_${{ matrix.ES_MODULE }}
+    name: e2e_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
     needs: [ ci_setup, discover, e2e_order_kbn_images, e2e_build_es_images ]
     # Same reason as it_linux.
     if: needs.discover.outputs.e2e_matrix != '{"include":[]}'
@@ -649,7 +676,7 @@ jobs:
     # publishes on the HOST, and the localhost of a job container is not the host. The image also
     # holds no node, yarn or Cypress browser.
     env:
-      E2E_ELK_VERSION: ${{ fromJSON(needs.e2e_order_kbn_images.outputs.elk_version_by_module)[matrix.ES_MODULE] }}
+      E2E_ELK_VERSION: ${{ matrix.ELK_VERSION || fromJSON(needs.e2e_order_kbn_images.outputs.elk_version_by_module)[matrix.ES_MODULE] }}
       E2E_EXECUTION_MODE: ${{ fromJSON(needs.discover.outputs.e2e_execution).mode }}
     strategy:
       fail-fast: false
@@ -660,7 +687,7 @@ jobs:
       - name: Start host telemetry
         uses: ./.github/actions/host-telemetry-start
         with:
-          id: e2e_${{ matrix.ES_MODULE }}
+          id: e2e_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
 
       - name: Free host disk
         if: &in-place-mode env.E2E_EXECUTION_MODE == 'in-place'
@@ -707,7 +734,7 @@ jobs:
         if: always()
         uses: ./.github/actions/host-telemetry-report
         with:
-          id: e2e_${{ matrix.ES_MODULE }}
+          id: e2e_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
 
   # ── BUILD_ROR ─────────────────────────────────────────────────────────────
   build_ror:

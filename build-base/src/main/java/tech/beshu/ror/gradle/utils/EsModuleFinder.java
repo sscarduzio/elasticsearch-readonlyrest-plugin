@@ -20,7 +20,9 @@ package tech.beshu.ror.gradle.utils;
 import org.gradle.api.Project;
 
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -47,6 +49,14 @@ public final class EsModuleFinder {
 
   public static String newestEsVersionFor(Project esModule) {
     return EsVersions.of(esModule).newest;
+  }
+
+  /** The {@code supportedEsVersions} of each module, oldest first, by module name. */
+  public static Map<String, List<String>> esVersionsByModule(Project rootProject) {
+    Map<String, List<String>> versions = new LinkedHashMap<>();
+    allEsModules(rootProject)
+        .forEach(module -> versions.put(module.getName(), EsVersions.of(module).all));
+    return versions;
   }
 
   /** Every ES version ROR supports, oldest first, from each module's {@code supportedEsVersions}. */

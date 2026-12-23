@@ -20,6 +20,9 @@ package tech.beshu.ror.gradle;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.TaskAction;
+import tech.beshu.ror.gradle.utils.ChangedEsVersions;
+import tech.beshu.ror.gradle.utils.ChangedEsVersions.ModuleVersion;
+import tech.beshu.ror.gradle.utils.EsModuleFinder;
 import tech.beshu.ror.gradle.utils.TestMatrixPolicy;
 import tech.beshu.ror.gradle.utils.TestMatrixPolicy.Selection;
 
@@ -31,6 +34,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -41,7 +45,7 @@ import java.util.stream.Collectors;
  * configuration-time build-script logging can pollute even under {@code --quiet}.
  *
  * <p>This task decides what each matrix holds, never which matrix a run takes.
- * Usage: {@code ./gradlew printTestMatrices --quiet}
+ * Usage: {@code ./gradlew printTestMatrices --quiet [-PprBaseCommit=<sha>]}
  */
 public class PrintTestMatricesTask extends DefaultTask {
 
@@ -53,6 +57,9 @@ public class PrintTestMatricesTask extends DefaultTask {
 
   private static final Set<Integer> EVERY_MAJOR = Collections.emptySet();
 
+  /** The commit that a PR starts from. Without it, no ES version is a changed one. */
+  private static final String PR_BASE_COMMIT = "prBaseCommit";
+
   @TaskAction
   public void printMatrices() {
     matricesFor(getProject())
@@ -62,6 +69,53 @@ public class PrintTestMatricesTask extends DefaultTask {
               System.out.println(name + "=" + json);
               writeMatrixFile(name, json);
             });
+    String changedVersions = asJsonRows(e2ePrChangedVersions());
+    System.out.println("e2e_pr_changed_versions=" + changedVersions);
+    writeMatrixFile("e2e_pr_changed_versions", changedVersions);
+  }
+
+  private List<ModuleVersion> e2ePrChangedVersions() {
+    Project rootProject = getProject();
+    Object commit = rootProject.findProperty(PR_BASE_COMMIT);
+    if (commit == null || commit.toString().isBlank()) {
+      return List.of();
+    }
+    Optional<Map<String, List<String>>> baseVersions =
+        ChangedEsVersions.versionsAt(
+            rootProject.getRootDir().toPath(),
+            commit.toString(),
+            EsModuleFinder.esVersionsByModule(rootProject).keySet());
+    if (baseVersions.isEmpty()) {
+      // Quiet, not warn: `discover` runs gradle with -q, and that hides a warning.
+      getLogger()
+          .quiet(
+              "WARNING: the clone has no PR base commit {}. No changed ES version gets an e2e leg.",
+              commit);
+      return List.of();
+    }
+    return e2eChangedVersions(rootProject, baseVersions.get());
+  }
+
+  /**
+   * The ES versions that HEAD adds since the base, each with its module. A version is left out when
+   * the e2e matrix cannot test its major, or when a module of {@code e2e_full} already tests it.
+   */
+  static List<ModuleVersion> e2eChangedVersions(
+      Project rootProject, Map<String, List<String>> baseVersions) {
+    Map<String, List<String>> headVersions = EsModuleFinder.esVersionsByModule(rootProject);
+    List<String> e2eModules = matricesFor(rootProject).get("e2e_full");
+    return ChangedEsVersions.addedSince(baseVersions, headVersions).stream()
+        .filter(
+            changed ->
+                !NO_WINDOWS_OR_E2E.contains(EsModuleFinder.majorVersionOf(changed.esVersion())))
+        .filter(
+            changed -> {
+              List<String> moduleVersions = headVersions.get(changed.esModule());
+              String newest = moduleVersions.get(moduleVersions.size() - 1);
+              return !(e2eModules.contains(changed.esModule())
+                  && newest.equals(changed.esVersion()));
+            })
+        .toList();
   }
 
   /** Which selection each matrix name takes, and which majors it skips. */
@@ -92,6 +146,19 @@ public class PrintTestMatricesTask extends DefaultTask {
       return "[]";
     }
     return modules.stream().collect(Collectors.joining("\",\"", "[\"", "\"]"));
+  }
+
+  /** The rows that `discover` adds to the e2e matrix, one per version. */
+  static String asJsonRows(List<ModuleVersion> versions) {
+    return versions.stream()
+        .map(
+            version ->
+                "{\"ES_MODULE\":\""
+                    + version.esModule()
+                    + "\",\"ELK_VERSION\":\""
+                    + version.esVersion()
+                    + "\"}")
+        .collect(Collectors.joining(",", "[", "]"));
   }
 
   private void writeMatrixFile(String name, String json) {
