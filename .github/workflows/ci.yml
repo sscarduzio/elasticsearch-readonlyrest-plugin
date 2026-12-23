@@ -155,9 +155,6 @@ jobs:
         with: { fetch-depth: 1, persist-credentials: false }
       - name: Free host disk
         run: ci/free-host-disk.sh
-      # One gradle call for both tasks. Each writes its answer to a file under build/.
-      # printTestMatrices reads the ES versions of the PR base commit with git, so the clone needs
-      # that commit. The changed versions are an addition, so a failed fetch does not stop the run.
       - name: Derive the ES majors and the test matrices
         env:
           # The commit that a PR starts from. Other runs have none.
@@ -237,8 +234,6 @@ jobs:
             WINDOWS=$(read_matrix win_it_pr_ready)
           fi
 
-          # The newest module of each major does not test the ES versions that a ready PR adds, so
-          # each one gets its own row.
           if ! is_action_selected run_e2e_tests; then
             E2E='[]'
             E2E_CHANGED_VERSIONS='[]'
@@ -267,8 +262,7 @@ jobs:
             echo "build=$MAJORS"
             echo "linux=$(as_matrix ES_MODULE "$LINUX")"
             echo "windows=$(as_matrix ES_MODULE "$WINDOWS")"
-            echo "e2e_matrix=$(as_matrix ES_MODULE "$E2E" |
-              jq -c --argjson rows "$E2E_CHANGED_VERSIONS" '.include += $rows')"
+            echo "e2e_matrix=$(jq -c --argjson rows "$E2E_CHANGED_VERSIONS" '{include: (. + $rows)}' <<< "$E2E")"
             echo "e2e_execution=$E2E_EXECUTION"
           } >> "$GITHUB_OUTPUT"
 
@@ -559,8 +553,6 @@ jobs:
     runs-on: ${{ fromJSON(vars.ES_LIGHT_RUNS_ON || '["ubuntu-latest"]') }}
     container: *toolchains_container
     timeout-minutes: 150
-    outputs:
-      elk_version_by_module: ${{ steps.versions.outputs.elk_version_by_module }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { fetch-depth: 1, persist-credentials: false }
@@ -571,27 +563,10 @@ jobs:
 
       - name: Free host disk
         run: ci/free-host-disk.sh
-      # A row with an ELK_VERSION names its version. Every other row tests the newest version of its
-      # module.
-      - name: Resolve the ELK version of every e2e module
-        id: versions
-        env:
-          E2E_MATRIX: ${{ needs.discover.outputs.e2e_matrix }}
-        run: |
-          set -e
-          source ci/e2e-tests-lib.sh
-          ELK_VERSION_BY_MODULE='{}'
-          for module in $(jq -r '.include[] | select(.ELK_VERSION == null) | .ES_MODULE' <<<"$E2E_MATRIX"); do
-            version=$(e2e_elk_version_for_module "$module") || exit $?
-            echo ">>> $module -> ELK $version"
-            ELK_VERSION_BY_MODULE=$(jq -c --arg m "$module" --arg v "$version" '. + {($m): $v}' <<<"$ELK_VERSION_BY_MODULE")
-          done
-          echo "elk_version_by_module=$ELK_VERSION_BY_MODULE" >> "$GITHUB_OUTPUT"
       - name: order_e2e_kbn_images
         id: order
         env:
           ROR_TASK: order_e2e_kbn_images
-          ELK_VERSION_BY_MODULE: ${{ steps.versions.outputs.elk_version_by_module }}
           E2E_MATRIX: ${{ needs.discover.outputs.e2e_matrix }}
           ROR_KBN_TARGET_BRANCH: ${{ github.head_ref || github.ref_name }}
           ROR_KBN_FALLBACK_BRANCH: ${{ needs.ci_setup.outputs.base_branch }}
@@ -603,8 +578,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.ROR_GH_TOKEN }}
         run: |
           set -e
-          E2E_ELK_VERSIONS=$(jq -r --argjson matrix "$E2E_MATRIX" \
-            '[.[]] + [$matrix.include[].ELK_VERSION // empty] | join(" ")' <<<"$ELK_VERSION_BY_MODULE")
+          E2E_ELK_VERSIONS=$(jq -r '[.include[].ELK_VERSION] | join(" ")' <<<"$E2E_MATRIX")
           export E2E_ELK_VERSIONS
           source ci/configure-docker.sh
           with_configured_docker ci/run-pipeline.sh
@@ -619,7 +593,7 @@ jobs:
   # ── E2E_BUILD_ES_IMAGES (this repo's build) ───────────────────────────────
   # Builds and publishes this repo's ROR ES dev image. One job per matrix row, under the per-run tag.
   e2e_build_es_images:
-    name: build_es_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
+    name: build_es_${{ matrix.JOB_SUFFIX }}
     needs: [ ci_setup, discover ]
     # Same reason as it_linux.
     if: needs.discover.outputs.e2e_matrix != '{"include":[]}'
@@ -635,14 +609,14 @@ jobs:
       - name: Start host telemetry
         uses: ./.github/actions/host-telemetry-start
         with:
-          id: e2e_build_es_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
+          id: e2e_build_es_${{ matrix.JOB_SUFFIX }}
 
       - name: Free host disk
         run: ci/free-host-disk.sh
+
       - name: build_e2e_es_image
         env:
           ROR_TASK: build_e2e_es_image
-          E2E_ES_MODULE: ${{ matrix.ES_MODULE }}
           E2E_ELK_VERSION: ${{ matrix.ELK_VERSION }}
           ROR_CUSTOM_DOCKER_PLATFORMS: linux/amd64
           E2E_BUILD_ID: ${{ needs.ci_setup.outputs.unique_build_id }}
@@ -654,18 +628,17 @@ jobs:
           source ci/configure-docker.sh
           with_configured_docker ci/run-pipeline.sh
 
-
       - name: Host telemetry report
         if: always()
         uses: ./.github/actions/host-telemetry-report
         with:
-          id: e2e_build_es_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
+          id: e2e_build_es_${{ matrix.JOB_SUFFIX }}
 
   # ── E2E_TESTS (docker env) ────────────────────────────────────────────────
   # Cypress e2e suite, one job per matrix row. Both dev images are already in the registry:
   # e2e_order_kbn_images checked the ROR KBN one, e2e_build_es_images published the ROR ES one.
   e2e_tests:
-    name: e2e_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
+    name: e2e_${{ matrix.JOB_SUFFIX }}
     needs: [ ci_setup, discover, e2e_order_kbn_images, e2e_build_es_images ]
     # Same reason as it_linux.
     if: needs.discover.outputs.e2e_matrix != '{"include":[]}'
@@ -675,7 +648,7 @@ jobs:
     # publishes on the HOST, and the localhost of a job container is not the host. The image also
     # holds no node, yarn or Cypress browser.
     env:
-      E2E_ELK_VERSION: ${{ matrix.ELK_VERSION || fromJSON(needs.e2e_order_kbn_images.outputs.elk_version_by_module)[matrix.ES_MODULE] }}
+      E2E_ELK_VERSION: ${{ matrix.ELK_VERSION }}
       E2E_EXECUTION_MODE: ${{ fromJSON(needs.discover.outputs.e2e_execution).mode }}
     strategy:
       fail-fast: false
@@ -686,7 +659,7 @@ jobs:
       - name: Start host telemetry
         uses: ./.github/actions/host-telemetry-start
         with:
-          id: e2e_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
+          id: e2e_${{ matrix.JOB_SUFFIX }}
 
       - name: Free host disk
         if: &in-place-mode env.E2E_EXECUTION_MODE == 'in-place'
@@ -701,7 +674,6 @@ jobs:
       - name: run_e2e_tests
         env:
           ROR_TASK: run_e2e_tests
-          E2E_ES_MODULE: ${{ matrix.ES_MODULE }}
           E2E_TARGET_BRANCH: ${{ github.head_ref || github.ref_name }}
           E2E_FALLBACK_BRANCH: ${{ needs.ci_setup.outputs.base_branch }}
           E2E_BUILD_ID: ${{ needs.ci_setup.outputs.unique_build_id }}
@@ -725,7 +697,7 @@ jobs:
           BASE="${ROR_S3_PATH_E2E_REPORTS:+${ROR_S3_PATH_E2E_REPORTS%/}/}"
           export ROR_S3_PATH_E2E_REPORTS="${BASE}$(date -u +%Y-%m-%d)/build_${{ github.run_id }}"
           export ROR_RUN_SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
-          echo "[E2E_TESTS] executing ROR_TASK = $ROR_TASK for module $E2E_ES_MODULE"
+          echo "[E2E_TESTS] executing ROR_TASK = $ROR_TASK for ELK $E2E_ELK_VERSION"
           source ci/configure-docker.sh
           with_configured_docker ci/run-pipeline.sh
 
@@ -733,7 +705,7 @@ jobs:
         if: always()
         uses: ./.github/actions/host-telemetry-report
         with:
-          id: e2e_${{ matrix.ELK_VERSION || matrix.ES_MODULE }}
+          id: e2e_${{ matrix.JOB_SUFFIX }}
 
   # ── BUILD_ROR ─────────────────────────────────────────────────────────────
   build_ror:

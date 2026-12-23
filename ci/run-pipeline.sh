@@ -312,28 +312,19 @@ task_order_e2e_kbn_images() {
     "${E2E_BUILD_ID:?E2E_BUILD_ID is not set — one build id names the dev images of a whole run, and the caller passes it (ci/CI.md#e2e-tests)}"
 }
 
-# Call this task one time for each ES module. It publishes this repo's ROR ES dev image under the
-# per-run tag. The caller names the module in E2E_ES_MODULE, and this task derives the ELK version
-# from it. A caller that already knows the version passes E2E_ELK_VERSION instead.
+# Call this task one time for each ELK version in E2E_ELK_VERSION. It publishes this repo's ROR ES
+# dev image under the per-run tag.
 task_build_e2e_es_image() {
-  if [ -z "${E2E_ELK_VERSION:-}" ]; then
-    E2E_ELK_VERSION=$(e2e_elk_version_for_module "${E2E_ES_MODULE:?neither E2E_ELK_VERSION nor E2E_ES_MODULE is set}")
-  fi
   build_e2e_es_image \
-    "$E2E_ELK_VERSION" \
+    "${E2E_ELK_VERSION:?E2E_ELK_VERSION is not set}" \
     "${E2E_BUILD_ID:?E2E_BUILD_ID is not set — one build id names the dev images of a whole run, and the caller passes it (ci/CI.md#e2e-tests)}"
 }
 
-# Call this task one time for each ES module, after both images are published. The branches
-# (E2E_TARGET_BRANCH and E2E_FALLBACK_BRANCH) apply to the e2e repo. The caller names the module in
-# E2E_ES_MODULE, and this task derives the ELK version from it. A caller that already knows the
-# version passes E2E_ELK_VERSION instead.
+# Call this task one time for each ELK version in E2E_ELK_VERSION, after both images are published.
+# The branches (E2E_TARGET_BRANCH and E2E_FALLBACK_BRANCH) apply to the e2e repo.
 task_run_e2e_tests() {
-  if [ -z "${E2E_ELK_VERSION:-}" ]; then
-    E2E_ELK_VERSION=$(e2e_elk_version_for_module "${E2E_ES_MODULE:?neither E2E_ELK_VERSION nor E2E_ES_MODULE is set}")
-  fi
   run_e2e_tests \
-    "$E2E_ELK_VERSION" \
+    "${E2E_ELK_VERSION:?E2E_ELK_VERSION is not set}" \
     "${E2E_TARGET_BRANCH:?E2E_TARGET_BRANCH is not set}" \
     "${E2E_FALLBACK_BRANCH:-}" \
     "${E2E_BUILD_ID:?E2E_BUILD_ID is not set — one build id names the dev images of a whole run, and the caller passes it (ci/CI.md#e2e-tests)}"

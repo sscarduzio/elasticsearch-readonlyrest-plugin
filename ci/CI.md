@@ -316,7 +316,7 @@ matrix rule in a second place, and the two would drift.
 | `build_matrix` | `build_ror` | `{"include":[{"ES_MAJOR":"9"},…]}` |
 | `it_linux_matrix` | `it_linux` | `{"include":[{"ES_MODULE":"es94x"},…]}` |
 | `it_windows_matrix` | `it_windows` | `{"include":[{"ES_MODULE":"es94x"},…]}` |
-| `e2e_matrix` | the three e2e jobs | `{"include":[{"ES_MODULE":"es94x"},…,{"ES_MODULE":"es94x","ELK_VERSION":"9.5.9"}]}` |
+| `e2e_matrix` | the three e2e jobs | `{"include":[{"JOB_SUFFIX":"es95x","ELK_VERSION":"9.5.10"},…,{"JOB_SUFFIX":"9.5.9","ELK_VERSION":"9.5.9"}]}` |
 
 An empty matrix does not skip its job by itself. GitHub evaluates `strategy` before it creates the
 job, and `{"include":[]}` stops the run with "Matrix vector 'include' does not contain any values".
@@ -331,21 +331,16 @@ with `jq -c` — keep the `-c`, because multi-line JSON matches no guard and eve
 red. `PrintTestMatricesTask` emits the bare `[]` that `as_matrix` wraps, and `discover` also assigns
 `[]` directly for a draft PR and for an unselected manual action.
 
-`e2e_matrix` holds the same one key as the others. On a ready PR it also holds one row for each ES
-version that the PR adds, with the key `ELK_VERSION` next to `ES_MODULE`. `e2e_order_kbn_images` also
-reads it, though it does not fan out over it: it has no matrix of its own, and one dispatch covers
-every version.
+Each row of `e2e_matrix` holds two keys: `JOB_SUFFIX` and `ELK_VERSION`. A row of
+`e2e_full` tests the newest version of its module. On a ready PR the matrix also holds one row for
+each ES version that the PR adds. `e2e_order_kbn_images` also reads it, though it does not fan out
+over it: it has no matrix of its own, and one dispatch covers every version.
 `build_ror` reads no matrix here — it reads `needs.e2e_build_es_images.result == 'skipped'`, because
 it must tell "no e2e in this run" from "e2e failed".
 
-A row with `ELK_VERSION` tests that version. The ELK version of every other row is not in the
-matrix. It comes from the module, with
-`e2e_elk_version_for_module` in `ci/e2e-tests-lib.sh` (`:esXXXx:printNewestEsVersionForModule`).
-`e2e_order_kbn_images` resolves all of them in one step, because its single dispatch covers every
-version, and gives them to `e2e_tests` as the output `elk_version_by_module`. `e2e_build_es_images`
-resolves its own row. A job of a row with `ELK_VERSION` is named after the version, so the module rows
-keep their job names. `discover` stays at one Gradle call, so no test job waits for a lookup only e2e
-needs.
+`PrintTestMatricesTask` writes the ELK version of every row, so no e2e job resolves a version.
+`discover` stays at one Gradle call. `JOB_SUFFIX` ends the job names of a row: the module for a row
+of `e2e_full`, the version for a version that a PR adds.
 
 It is the workflow, not the build, that picks which matrix a run takes: only the workflow knows the
 branch and the event. `discover` needs the toolchains image for gradle, so it runs after

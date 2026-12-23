@@ -60,21 +60,48 @@ public class PrintTestMatricesTask extends DefaultTask {
   /** The commit that a PR starts from. Without it, no ES version is a changed one. */
   private static final String PR_BASE_COMMIT = "prBaseCommit";
 
+  /** The e2e matrix. Its rows carry the ELK version, so it is written with {@link #asJsonRows}. */
+  private static final String E2E_FULL = "e2e_full";
+
+  /**
+   * One e2e leg. {@code jobSuffix} ends the names of its jobs: the module for a row of {@code
+   * e2e_full}, the version for a version that a PR adds.
+   */
+  record E2eRow(String jobSuffix, String elkVersion) {}
+
   @TaskAction
   public void printMatrices() {
-    matricesFor(getProject())
+    Project rootProject = getProject();
+    matricesFor(rootProject)
         .forEach(
             (name, modules) -> {
-              String json = asJsonArray(modules);
-              System.out.println(name + "=" + json);
-              writeMatrixFile(name, json);
+              String json =
+                  name.equals(E2E_FULL)
+                      ? asJsonRows(e2eFullRows(rootProject, modules))
+                      : asJsonArray(modules);
+              printAndWrite(name, json);
             });
-    String changedVersions = asJsonRows(e2ePrChangedVersions());
-    System.out.println("e2e_pr_changed_versions=" + changedVersions);
-    writeMatrixFile("e2e_pr_changed_versions", changedVersions);
+    printAndWrite("e2e_pr_changed_versions", asJsonRows(e2ePrChangedVersions()));
   }
 
-  private List<ModuleVersion> e2ePrChangedVersions() {
+  private void printAndWrite(String name, String json) {
+    System.out.println(name + "=" + json);
+    writeMatrixFile(name, json);
+  }
+
+  /** Each module of {@code e2e_full} tests its newest ES version. */
+  static List<E2eRow> e2eFullRows(Project rootProject, List<String> modules) {
+    Map<String, List<String>> versions = EsModuleFinder.esVersionsByModule(rootProject);
+    return modules.stream()
+        .map(
+            module -> {
+              List<String> moduleVersions = versions.get(module);
+              return new E2eRow(module, moduleVersions.get(moduleVersions.size() - 1));
+            })
+        .toList();
+  }
+
+  private List<E2eRow> e2ePrChangedVersions() {
     Project rootProject = getProject();
     Object commit = rootProject.findProperty(PR_BASE_COMMIT);
     if (commit == null || commit.toString().isBlank()) {
@@ -93,7 +120,9 @@ public class PrintTestMatricesTask extends DefaultTask {
               commit);
       return List.of();
     }
-    return e2eChangedVersions(rootProject, baseVersions.get());
+    return e2eChangedVersions(rootProject, baseVersions.get()).stream()
+        .map(changed -> new E2eRow(changed.esVersion(), changed.esVersion()))
+        .toList();
   }
 
   /**
@@ -103,7 +132,7 @@ public class PrintTestMatricesTask extends DefaultTask {
   static List<ModuleVersion> e2eChangedVersions(
       Project rootProject, Map<String, List<String>> baseVersions) {
     Map<String, List<String>> headVersions = EsModuleFinder.esVersionsByModule(rootProject);
-    List<String> e2eModules = matricesFor(rootProject).get("e2e_full");
+    List<String> e2eModules = matricesFor(rootProject).get(E2E_FULL);
     return ChangedEsVersions.addedSince(baseVersions, headVersions).stream()
         .filter(
             changed ->
@@ -129,7 +158,7 @@ public class PrintTestMatricesTask extends DefaultTask {
         "win_it_master_or_develop",
         modulesFor(rootProject, Selection.OLDEST_AND_NEWEST, NO_WINDOWS_OR_E2E));
     matrices.put("win_it_pr_ready", modulesFor(rootProject, Selection.NEWEST, NO_WINDOWS_OR_E2E));
-    matrices.put("e2e_full", modulesFor(rootProject, Selection.NEWEST, NO_WINDOWS_OR_E2E));
+    matrices.put(E2E_FULL, modulesFor(rootProject, Selection.NEWEST, NO_WINDOWS_OR_E2E));
     return matrices;
   }
 
@@ -148,15 +177,15 @@ public class PrintTestMatricesTask extends DefaultTask {
     return modules.stream().collect(Collectors.joining("\",\"", "[\"", "\"]"));
   }
 
-  /** One JSON object per version, with the keys {@code ES_MODULE} and {@code ELK_VERSION}. */
-  static String asJsonRows(List<ModuleVersion> versions) {
-    return versions.stream()
+  /** One JSON object per row, with the keys {@code JOB_SUFFIX} and {@code ELK_VERSION}. */
+  static String asJsonRows(List<E2eRow> rows) {
+    return rows.stream()
         .map(
-            version ->
-                "{\"ES_MODULE\":\""
-                    + version.esModule()
+            row ->
+                "{\"JOB_SUFFIX\":\""
+                    + row.jobSuffix()
                     + "\",\"ELK_VERSION\":\""
-                    + version.esVersion()
+                    + row.elkVersion()
                     + "\"}")
         .collect(Collectors.joining(",", "[", "]"));
   }

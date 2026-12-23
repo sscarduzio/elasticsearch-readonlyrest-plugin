@@ -146,13 +146,25 @@ class PrintTestMatricesTaskTest {
   }
 
   @Test
-  void eachRowNamesItsModuleAndItsVersion() {
+  void eachRowHoldsItsNameAndItsVersion() {
     assertEquals("[]", PrintTestMatricesTask.asJsonRows(List.of()));
     assertEquals(
-        "[{\"ES_MODULE\":\"es94x\",\"ELK_VERSION\":\"9.5.9\"},"
-            + "{\"ES_MODULE\":\"es818x\",\"ELK_VERSION\":\"8.19.27\"}]",
+        "[{\"JOB_SUFFIX\":\"es95x\",\"ELK_VERSION\":\"9.5.10\"},"
+            + "{\"JOB_SUFFIX\":\"8.19.27\",\"ELK_VERSION\":\"8.19.27\"}]",
         PrintTestMatricesTask.asJsonRows(
-            List.of(new ModuleVersion("es94x", "9.5.9"), new ModuleVersion("es818x", "8.19.27"))));
+            List.of(
+                new PrintTestMatricesTask.E2eRow("es95x", "9.5.10"),
+                new PrintTestMatricesTask.E2eRow("8.19.27", "8.19.27"))));
+  }
+
+  @Test
+  void anE2eModuleTestsItsNewestVersion() {
+    Project root = ProjectBuilder.builder().build();
+    addModule(root, "es99x", "9.9.0, 9.9.1");
+
+    assertEquals(
+        List.of(new PrintTestMatricesTask.E2eRow("es99x", "9.9.1")),
+        PrintTestMatricesTask.e2eFullRows(root, List.of("es99x")));
   }
 
   // --- the files ci.yml reads ---
@@ -174,7 +186,9 @@ class PrintTestMatricesTaskTest {
                     + "\"es92x\",\"es91x\",\"es90x\",\"es82x\",\"es81x\",\"es80x\"]",
             "win_it_master_or_develop", "[\"es99x\",\"es90x\",\"es82x\",\"es80x\"]",
             "win_it_pr_ready", "[\"es99x\",\"es82x\"]",
-            "e2e_full", "[\"es99x\",\"es82x\"]",
+            "e2e_full",
+                "[{\"JOB_SUFFIX\":\"es99x\",\"ELK_VERSION\":\"9.9.0\"},"
+                    + "{\"JOB_SUFFIX\":\"es82x\",\"ELK_VERSION\":\"8.2.0\"}]",
             "e2e_pr_changed_versions", "[]");
 
     assertEquals(expected, writtenMatrixFiles(threeMajors()));
