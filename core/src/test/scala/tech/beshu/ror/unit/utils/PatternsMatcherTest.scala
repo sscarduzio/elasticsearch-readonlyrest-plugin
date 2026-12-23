@@ -214,12 +214,14 @@ class PatternsMatcherTest extends AnyWordSpec with ScalaCheckDrivenPropertyCheck
 
   "a pattern with `?` and a value with `*` there" should {
     "match when the value is a literal" in {
-      PatternsMatcher.forLiterals(List("blocked-?")).`match`("blocked-*") shouldBe true
-      PatternsMatcher.forLiterals(List("blocked-?")).`match`("blocked-a") shouldBe true
+      val matcher = PatternsMatcher.forLiterals(List("blocked-?"))
+      matcher.`match`("blocked-*") shouldBe true
+      matcher.`match`("blocked-a") shouldBe true
     }
     "not match when the value is a name pattern" in {
-      PatternsMatcher.forNamePatterns(List("logs-?")).`match`("logs-*") shouldBe false
-      PatternsMatcher.forNamePatterns(List("logs-?")).`match`("logs-a") shouldBe true
+      val matcher = PatternsMatcher.forNamePatterns(List("logs-?"))
+      matcher.`match`("logs-*") shouldBe false
+      matcher.`match`("logs-a") shouldBe true
     }
     "keep the star-in-value mode in the Java String matcher and in its matcher of other patterns" in {
       val namePatterns = new StringPatternsMatcherJava(PatternsMatcher.forNamePatterns(List("logs-?")))

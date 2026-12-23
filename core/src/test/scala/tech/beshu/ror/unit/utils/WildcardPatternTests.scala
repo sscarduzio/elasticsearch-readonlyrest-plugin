@@ -102,23 +102,58 @@ class WildcardPatternTests
         }
       }
     }
-    "with AnyCharExceptStar, match the text of a requested pattern only when it matches each value of that pattern" in {
-      // A shrunk value is no longer made from the requested pattern
-      given Shrink[(String, String, String)] = Shrink.shrinkAny
-      forAll(genRequestedAndAllowedPattern.flatMap { case (requested, allowed) =>
-        genInstance(requested, singleCharWildcard = true).map((requested, allowed, _))
-      }) { case (requested, allowed, value) =>
-        val allowedPattern = WildcardPattern(allowed, QuestionMark.AnyCharExceptStar)
-        (!allowedPattern.matches(requested) || allowedPattern.matches(value)) should be(true)
+    "with AnyCharExceptStar, match a requested pattern only if it matches all names of that pattern" when {
+      "the requested pattern also stands for a name that does not match" in {
+        val allowedPattern = WildcardPattern("logs-?", QuestionMark.AnyCharExceptStar)
+        val requestedPattern = "logs-*"
+        val nameOfRequestedPattern = "logs-ab"
+
+        allowedPattern.matches(nameOfRequestedPattern) should be(false)
+        allowedPattern.matches(requestedPattern) should be(false)
+      }
+      "all names of the requested pattern match" in {
+        val allowedPattern = WildcardPattern("logs-*", QuestionMark.AnyCharExceptStar)
+        val requestedPattern = "logs-?"
+        val nameOfRequestedPattern = "logs-a"
+
+        allowedPattern.matches(requestedPattern) should be(true)
+        allowedPattern.matches(nameOfRequestedPattern) should be(true)
+      }
+      "the patterns are generated" in {
+        // A shrunk name is no longer a name of the requested pattern
+        given Shrink[(String, String, String)] = Shrink.shrinkAny
+        val genPatternsAndName = for {
+          (requestedPattern, allowed) <- genRequestedAndAllowedPattern
+          nameOfRequestedPattern <- genInstance(requestedPattern, singleCharWildcard = true)
+        } yield (requestedPattern, allowed, nameOfRequestedPattern)
+
+        forAll(genPatternsAndName) { case (requestedPattern, allowed, nameOfRequestedPattern) =>
+          val allowedPattern = WildcardPattern(allowed, QuestionMark.AnyCharExceptStar)
+          whenever(allowedPattern.matches(requestedPattern)) {
+            allowedPattern.matches(nameOfRequestedPattern) should be(true)
+          }
+        }
       }
     }
-    "not match a value shorter than the pattern without its `*`" in {
-      forAll(genPatternAndInstance(singleCharWildcard = true)) { case (pattern, value) =>
-        val minimalLength = pattern.count(_ != '*')
-        whenever(minimalLength > 0) {
-          singleCharWildcardModes.foreach(
-            WildcardPattern(pattern, _).matches(value.take(minimalLength - 1)) should be(false)
-          )
+    "need one value character for each pattern character other than `*`" when {
+      "the value is one character too short" in {
+        singleCharWildcardModes.foreach { questionMark =>
+          val pattern = WildcardPattern("a?*c", questionMark)
+          val shortestMatchingValue = "abc"
+          val tooShortValue = "ac"
+
+          pattern.matches(shortestMatchingValue) should be(true)
+          pattern.matches(tooShortValue) should be(false)
+        }
+      }
+      "the patterns are generated" in {
+        forAll(genPatternAndInstance(singleCharWildcard = true)) { case (pattern, matchingValue) =>
+          val requiredLength = pattern.count(_ != '*')
+          whenever(requiredLength > 0) {
+            val tooShortValue = matchingValue.take(requiredLength - 1)
+
+            singleCharWildcardModes.foreach(WildcardPattern(pattern, _).matches(tooShortValue) should be(false))
+          }
         }
       }
     }
