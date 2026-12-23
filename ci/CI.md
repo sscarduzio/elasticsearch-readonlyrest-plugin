@@ -82,7 +82,7 @@ that stops the plugin reading `/usr/share/elasticsearch` to verify its own patch
 | `discover` | decides which tests this run covers, and derives every matrix: the ES majors to build, and the ES modules each test matrix covers; see the [test matrix policy](#test-matrix-policy) | always |
 | `required_checks` | audit build, cross-Scala compile, format, license | pushes + PRs |
 | `unit_tests_linux` | the unit suites: core, audit, build-base, the `ror-tools` CLI, and the tests in `.github/scripts/tests` and `ci/tests` | pushes + PRs |
-| `optional_checks` | non-blocking checks (matrix; today: `cve_check` OWASP dependency-check, needs `NVD_API_KEY`) — failures annotate the run but never block it | pushes + PRs |
+| `optional_checks` | non-blocking checks (matrix; today: `cve_check` OWASP dependency-check, needs `NVD_API_KEY`) — failures annotate the run but never block it. If the CISA known-exploited list does not download, the scan uses the cached copy and warns | pushes + PRs |
 | `it_linux` | integration tests, one job per selected ES module | module selection follows the [test matrix policy](#test-matrix-policy) |
 | `it_windows` | integration tests on native-Windows ES | module selection follows the [test matrix policy](#test-matrix-policy) |
 | `unit_tests_windows` | the same `core_tests` task on Windows: core and `ror-tools`, whose CLI reads native-Windows paths | manual `run_all_tests_on_windows` |
