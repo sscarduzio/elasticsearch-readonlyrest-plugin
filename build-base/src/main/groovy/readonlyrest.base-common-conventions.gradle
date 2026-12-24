@@ -102,6 +102,18 @@ dependencyCheck {
             // the full repository. The new key each week also keeps the data recent.
             validForHours = 168
         }
+
+        // ci/cve-kev-feed.sh sets ROR_CVE_KEV_FILE: a path to the CISA list, or empty when there is none.
+        def kevFile = System.getenv('ROR_CVE_KEV_FILE')
+        if (kevFile != null) {
+            kev {
+                if (kevFile) {
+                    url = new File(kevFile).toURI().toString()
+                } else {
+                    enabled = false
+                }
+            }
+        }
     }
     data {
         if (System.getenv('DEPENDENCY_CHECK_DATA_DIR')) {  // We want to fall back to the default path for local builds
