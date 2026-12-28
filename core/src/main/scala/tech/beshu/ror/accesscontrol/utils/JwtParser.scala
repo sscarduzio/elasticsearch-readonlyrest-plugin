@@ -123,12 +123,34 @@ object JwtParser {
       notBefore <- dateClaim(json, "nbf")
       _ <- dateClaim(json, "iat")
       _ <- validateTimeClaims(expiration, notBefore, Instant.now())
-    } yield Jwt.Payload(Jwt.Claims(withAudienceAsList(json)))
+    } yield Jwt.Payload(Jwt.Claims(withNumbersAsInOrgJson(withAudienceAsList(json))))
 
   private val stringClaimNames = List("iss", "sub", "jti")
 
   // `aud` is always a list of unique strings, also when the token holds one string. So `user_claim: aud` never
   // selects an identity, and `@{jwt:aud}` is always a collection.
+  // The claims keep the number types of the org.json parser: Integer in the int range, Long above it, BigDecimal for a
+  // fraction. ClaimsOps reads only a Long as a group ID or a variable value, so an int-range number gives no value.
+  private def withNumbersAsInOrgJson(json: java.util.Map[String, AnyRef]): java.util.Map[String, AnyRef] = {
+    val claims = new java.util.LinkedHashMap[String, AnyRef]()
+    json.forEach((name, value) => claims.put(name, orgJsonValue(value)))
+    claims
+  }
+
+  private def orgJsonValue(value: AnyRef): AnyRef = value match {
+    case number: java.lang.Long if number.longValue().isValidInt => Integer.valueOf(number.intValue())
+    case number: java.lang.Double                                => java.math.BigDecimal.valueOf(number.doubleValue())
+    case values: java.util.List[?]                               =>
+      val converted = new java.util.ArrayList[AnyRef]()
+      values.forEach(item => converted.add(orgJsonValue(item.asInstanceOf[AnyRef])))
+      converted
+    case values: java.util.Map[?, ?] =>
+      val converted = new java.util.LinkedHashMap[String, AnyRef]()
+      values.forEach((name, item) => converted.put(name.toString, orgJsonValue(item.asInstanceOf[AnyRef])))
+      converted
+    case other => other
+  }
+
   private def withAudienceAsList(json: java.util.Map[String, AnyRef]): java.util.Map[String, AnyRef] = {
     val claims = new java.util.LinkedHashMap[String, AnyRef](json)
     presentClaim(json, "aud") match {

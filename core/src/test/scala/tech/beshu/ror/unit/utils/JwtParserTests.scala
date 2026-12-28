@@ -16,6 +16,7 @@
  */
 package tech.beshu.ror.unit.utils
 
+import cats.data.NonEmptyList
 import com.nimbusds.jose.*
 import com.nimbusds.jose.crypto.{ECDSASigner, MACSigner, RSAEncrypter, RSASSASigner}
 import com.nimbusds.jose.jwk.Curve
@@ -27,8 +28,8 @@ import javax.crypto.spec.SecretKeySpec
 import org.scalatest.EitherValues
 import org.scalatest.matchers.should.Matchers.*
 import org.scalatest.wordspec.AnyWordSpec
-import tech.beshu.ror.accesscontrol.domain.{Jwt, User}
-import tech.beshu.ror.accesscontrol.utils.ClaimsOps.{ClaimSearchResult, toClaimsOps}
+import tech.beshu.ror.accesscontrol.domain.{Jwt, RequestId, User}
+import tech.beshu.ror.accesscontrol.utils.ClaimsOps.{ClaimSearchResult, CustomClaimValue, toClaimsOps}
 import tech.beshu.ror.accesscontrol.utils.JwtParser
 import tech.beshu.ror.utils.json.JsonPath
 
@@ -271,8 +272,8 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
           .build()
       )
       val claims = JwtParser.hmac(hmacKey).parse(token).value.claims.value
-      claims.get("number") should be(7L)
-      claims.get("numbers") should be(List(1L, 5000000000L).asJava)
+      claims.get("number") should be(Integer.valueOf(7))
+      claims.get("numbers") should be(List[AnyRef](Integer.valueOf(1), java.lang.Long.valueOf(5000000000L)).asJava)
       claims.get("strings") should be(List("a", "b").asJava)
       claims.get("object") should be(Map("key" -> "value").asJava)
       claims.get("aud") should be(List("audience").asJava)
@@ -284,6 +285,34 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
       audienceOf("""{"aud":["audience2","audience1","audience2"]}""") should be(List("audience2", "audience1").asJava)
       audienceOf("""{"aud":[]}""") should be(null)
       audienceOf("""{"aud":""}""") should be(null)
+    }
+    "return the numbers with the org.json types, also in nested values" in {
+      val claims = JwtParser
+        .hmac(hmacKey)
+        .parse(hmacToken(hmacKey, """{"n":7,"big":5000000000,"d":1.5,"nested":{"ids":[1,{"id":-2}]}}"""))
+        .value
+        .claims
+        .value
+      claims.get("n") should be(Integer.valueOf(7))
+      claims.get("big") should be(java.lang.Long.valueOf(5000000000L))
+      claims.get("d") should be(new java.math.BigDecimal("1.5"))
+      claims.get("nested") should be(
+        Map[String, AnyRef](
+          "ids" -> List[AnyRef](Integer.valueOf(1), Map[String, AnyRef]("id" -> Integer.valueOf(-2)).asJava).asJava
+        ).asJava
+      )
+    }
+    "not use an int-range number as a group ID or a variable value" in {
+      implicit val requestId: RequestId = RequestId("test")
+      val claims = JwtParser.hmac(hmacKey).parse(hmacToken(hmacKey, """{"ids":[1,5000000000,"g1"]}""")).value.claims
+      val ids = Jwt.ClaimName(JsonPath("ids").get)
+      claims.customClaim(ids) should be(
+        ClaimSearchResult.Found(CustomClaimValue.CollectionValue(NonEmptyList.of("5000000000", "g1")))
+      )
+      claims.groupsClaim(ids, None) match {
+        case ClaimSearchResult.Found(groups) => groups.toList.map(_.id.value.value) should be(List("5000000000", "g1"))
+        case ClaimSearchResult.NotFound      => fail("Groups not found")
+      }
     }
     "not select the audience as the user, but select its first item" in {
       val claims = JwtParser.hmac(hmacKey).parse(hmacToken(hmacKey, """{"aud":"audience"}""")).value.claims
