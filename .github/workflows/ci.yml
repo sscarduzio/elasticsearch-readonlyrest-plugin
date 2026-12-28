@@ -151,8 +151,10 @@ jobs:
       e2e_matrix:        ${{ steps.matrices.outputs.e2e_matrix }}
       e2e_execution:     ${{ steps.matrices.outputs.e2e_execution }}
     steps:
+      # persist-credentials: the next step fetches the PR base commit. With no credentials that
+      # fetch fails on a private repository, and printTestMatrices fails the run.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: { fetch-depth: 1, persist-credentials: false }
+        with: { fetch-depth: 1, persist-credentials: true }
       - name: Free host disk
         run: ci/free-host-disk.sh
       - name: Derive the ES majors and the test matrices
@@ -162,6 +164,7 @@ jobs:
         run: |
           set -e
           source ci/ci-lib.sh
+          # A failed fetch does not stop this step: printTestMatrices fails with the reason.
           if [ -n "$PR_BASE_COMMIT" ]; then
             git fetch --quiet --no-tags --depth=1 origin "$PR_BASE_COMMIT" || true
           fi

@@ -18,8 +18,11 @@
 package tech.beshu.ror.gradle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
@@ -202,6 +205,33 @@ class PrintTestMatricesTaskTest {
 
     assertEquals(8, written.size());
     written.forEach((name, json) -> assertEquals("[]", json, name));
+  }
+
+  // A run without the changed versions would pass without a test of them.
+  @Test
+  void aPrBaseCommitThatTheCloneDoesNotHaveFailsTheTaskAndWritesNoMatrix() {
+    Project root = ProjectBuilder.builder().build();
+    root.getExtensions()
+        .getExtraProperties()
+        .set("prBaseCommit", "0000000000000000000000000000000000000000");
+
+    GradleException failure =
+        assertThrows(
+            GradleException.class,
+            () ->
+                root.getTasks()
+                    .create("printTestMatricesUnderTest", PrintTestMatricesTask.class)
+                    .printMatrices());
+
+    assertTrue(failure.getMessage().contains("no PR base commit"), failure.getMessage());
+    assertFalse(
+        Files.exists(
+            root.getLayout()
+                .getBuildDirectory()
+                .get()
+                .getAsFile()
+                .toPath()
+                .resolve("ci-matrices")));
   }
 
   private static Map<String, String> writtenMatrixFiles(Project root) throws Exception {

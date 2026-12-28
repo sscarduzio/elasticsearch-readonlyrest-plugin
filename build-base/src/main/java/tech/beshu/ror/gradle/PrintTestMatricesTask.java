@@ -18,6 +18,7 @@
 package tech.beshu.ror.gradle;
 
 import org.gradle.api.DefaultTask;
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.TaskAction;
 import tech.beshu.ror.gradle.utils.ChangedEsVersions;
@@ -72,6 +73,7 @@ public class PrintTestMatricesTask extends DefaultTask {
   @TaskAction
   public void printMatrices() {
     Project rootProject = getProject();
+    List<E2eRow> changedVersions = e2ePrChangedVersions();
     matricesFor(rootProject)
         .forEach(
             (name, modules) -> {
@@ -81,7 +83,7 @@ public class PrintTestMatricesTask extends DefaultTask {
                       : asJsonArray(modules);
               printAndWrite(name, json);
             });
-    printAndWrite("e2e_pr_changed_versions", asJsonRows(e2ePrChangedVersions()));
+    printAndWrite("e2e_pr_changed_versions", asJsonRows(changedVersions));
   }
 
   private void printAndWrite(String name, String json) {
@@ -113,12 +115,11 @@ public class PrintTestMatricesTask extends DefaultTask {
             commit.toString(),
             EsModuleFinder.esVersionsByModule(rootProject).keySet());
     if (baseVersions.isEmpty()) {
-      // Quiet, not warn: `discover` runs gradle with -q, and that hides a warning.
-      getLogger()
-          .quiet(
-              "WARNING: the clone has no PR base commit {}. No changed ES version gets an e2e leg.",
-              commit);
-      return List.of();
+      // A run without the changed versions would pass without a test of them.
+      throw new GradleException(
+          "The clone has no PR base commit "
+              + commit
+              + ". Fetch it, or the changed ES versions get no e2e leg.");
     }
     return e2eChangedVersions(rootProject, baseVersions.get()).stream()
         .map(changed -> new E2eRow(changed.esVersion(), changed.esVersion()))
