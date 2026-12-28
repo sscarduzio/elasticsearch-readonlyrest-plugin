@@ -151,10 +151,22 @@ jobs:
       e2e_matrix:        ${{ steps.matrices.outputs.e2e_matrix }}
       e2e_execution:     ${{ steps.matrices.outputs.e2e_execution }}
     steps:
-      # persist-credentials: the next step fetches the PR base commit. With no credentials that
-      # fetch fails on a private repository, and printTestMatrices fails the run.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: { fetch-depth: 1, persist-credentials: true }
+        with: { fetch-depth: 1, persist-credentials: false }
+      # printTestMatrices reads the PR base commit. A fetch without the token fails on a private
+      # repository, so only this git command gets the token, and no file keeps it. This step runs
+      # before any script of the repo. A failed fetch does not stop it: printTestMatrices fails
+      # with the reason.
+      - name: Fetch the PR base commit
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+          SERVER_URL: ${{ github.server_url }}
+          TOKEN: ${{ github.token }}
+        run: |
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c "http.$SERVER_URL/.extraheader=AUTHORIZATION: basic $AUTH" \
+            fetch --quiet --no-tags --depth=1 origin "$PR_BASE_COMMIT" || true
       - name: Free host disk
         run: ci/free-host-disk.sh
       - name: Derive the ES majors and the test matrices
@@ -164,10 +176,6 @@ jobs:
         run: |
           set -e
           source ci/ci-lib.sh
-          # A failed fetch does not stop this step: printTestMatrices fails with the reason.
-          if [ -n "$PR_BASE_COMMIT" ]; then
-            git fetch --quiet --no-tags --depth=1 origin "$PR_BASE_COMMIT" || true
-          fi
           ./gradlew --no-daemon -q printEsMajors printTestMatrices "-PprBaseCommit=$PR_BASE_COMMIT"
       - id: matrices
         env:

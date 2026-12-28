@@ -382,8 +382,9 @@ module did not list at the PR base commit: a new version, or one that moved from
 gets no row when the newest module of its major already tests it, or when its major is ES 6.
 `printTestMatrices` reads the base with git, and `discover` fetches that commit for it. When the
 clone does not have the commit, the task fails: a run without these rows would pass without a test
-of the new versions. A re-run fetches the base again. The checkout of `discover` keeps its
-credentials, because a fetch without them fails on a private repository.
+of the new versions. A re-run fetches the base again. A fetch without the token fails on a private
+repository, so `discover` gives the token to that one git command, before any script of the repo
+runs. The checkout keeps no credentials, as in every other job.
 
 To see what a change does to the matrices, run `./gradlew printTestMatrices --quiet`, with
 `-PprBaseCommit=<sha>` for the rows of the ES versions that a PR adds. To change the
