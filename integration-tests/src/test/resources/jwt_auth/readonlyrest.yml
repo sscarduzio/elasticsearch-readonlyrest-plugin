@@ -23,6 +23,14 @@ readonlyrest:
       type: allow
       jwt_authentication: "jwt4"
 
+    - name: JWT token is accepted by the external validator
+      type: allow
+      jwt_authentication: "jwt5"
+
+    - name: JWT token is rejected by the external validator
+      type: allow
+      jwt_authentication: "jwt6"
+
   jwt:
     - name: jwt1
       signature_key: "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
@@ -46,5 +54,16 @@ readonlyrest:
       signature_key: "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
       user_claim: user
 
+    - name: jwt5
+      header_name: x-jwt-accepted-by-validator
+      signature_algo: NONE
+      external_validator:
+        url: "http://{EXT1_HOST}:{EXT1_PORT}/jwt/accepting"
+      user_claim: user
 
-
+    - name: jwt6
+      header_name: x-jwt-rejected-by-validator
+      signature_algo: NONE
+      external_validator:
+        url: "http://{EXT1_HOST}:{EXT1_PORT}/jwt/rejecting"
+      user_claim: user

@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPath": "/jwt/rejecting"
+  },
+  "response": {
+    "status": 401
+  }
+}

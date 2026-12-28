@@ -21,9 +21,11 @@ import com.nimbusds.jose.JWSAlgorithm
 import org.scalatest.wordspec.AnyWordSpec
 import tech.beshu.ror.integration.suites.base.support.BaseSingleNodeEsClusterTest
 import tech.beshu.ror.integration.utils.{ESVersionSupportForAnyWordSpecLike, SingletonPluginTestSupport}
+import tech.beshu.ror.utils.containers.DependencyDef
+import tech.beshu.ror.utils.containers.dependencies.wiremock
 import tech.beshu.ror.utils.elasticsearch.CatManager
-import tech.beshu.ror.utils.misc.CustomScalaTestMatchers
 import tech.beshu.ror.utils.misc.JwtUtils.*
+import tech.beshu.ror.utils.misc.{CustomScalaTestMatchers, Random}
 
 import scala.jdk.CollectionConverters.*
 import scala.language.implicitConversions
@@ -44,6 +46,15 @@ class JwtAuthSuite
   private val wrongKey = "abcdefdsadsadsafdsfsadasdfdsfdfdsfdsfsadsdsaffds"
 
   override implicit val rorSettingsFileName: String = "/jwt_auth/readonlyrest.yml"
+
+  override def clusterDependencies: List[DependencyDef] = List(
+    wiremock(
+      name = "EXT1",
+      portWhenRunningOnWindows = 8080,
+      mappings = "/jwt_auth/wiremock_jwt_validator_accepting.json",
+      "/jwt_auth/wiremock_jwt_validator_rejecting.json"
+    )
+  )
 
   "rejectRequestWithoutAuthorizationHeader" in {
     val clusterStateManager = new CatManager(noBasicAuthClient, esVersion = esVersionUsed)
@@ -231,6 +242,32 @@ class JwtAuthSuite
 
     val response = clusterStateManager.indices()
     response should have statusCode 200
+  }
+
+  "acceptSignedTokenWhenExternalValidatorAcceptsIt" in {
+    val (_, privateKey) = Random.generateRsaRandomKeys
+    val jwt = Jwt(privateKey, claims = List("user" := "user"))
+    val clusterStateManager = new CatManager(
+      noBasicAuthClient,
+      additionalHeaders = Map("x-jwt-accepted-by-validator" -> s"Bearer ${jwt.stringify()}"),
+      esVersion = esVersionUsed
+    )
+
+    val response = clusterStateManager.indices()
+    response should have statusCode 200
+  }
+
+  "rejectSignedTokenWhenExternalValidatorRejectsIt" in {
+    val (_, privateKey) = Random.generateRsaRandomKeys
+    val jwt = Jwt(privateKey, claims = List("user" := "user"))
+    val clusterStateManager = new CatManager(
+      noBasicAuthClient,
+      additionalHeaders = Map("x-jwt-rejected-by-validator" -> s"Bearer ${jwt.stringify()}"),
+      esVersion = esVersionUsed
+    )
+
+    val response = clusterStateManager.indices()
+    response should have statusCode 403
   }
 
 }
