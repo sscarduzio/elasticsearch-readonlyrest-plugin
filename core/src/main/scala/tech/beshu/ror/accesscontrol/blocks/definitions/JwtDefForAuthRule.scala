@@ -34,11 +34,13 @@ sealed trait JwtDef extends Item {
   def authorizationTokenDef: AuthorizationTokenDef
   def checkMethod: SignatureCheckMethod
 
-  lazy val parser: JwtParser = checkMethod match {
-    case SignatureCheckMethod.NoCheck(_)   => JwtParser.withoutSignatureCheck
-    case SignatureCheckMethod.Hmac(rawKey) => JwtParser.hmac(rawKey)
-    case SignatureCheckMethod.Rsa(pubKey)  => JwtParser.rsa(pubKey)
-    case SignatureCheckMethod.Ec(pubKey)   => JwtParser.ec(pubKey)
+  lazy val parser: JwtParser = JwtParser.withKeyErrorLogged(s"JWT definition '${idShow.show(id)}'") {
+    checkMethod match {
+      case SignatureCheckMethod.NoCheck(_)   => JwtParser.withoutSignatureCheck
+      case SignatureCheckMethod.Hmac(rawKey) => JwtParser.hmac(rawKey)
+      case SignatureCheckMethod.Rsa(pubKey)  => JwtParser.rsa(pubKey)
+      case SignatureCheckMethod.Ec(pubKey)   => JwtParser.ec(pubKey)
+    }
   }
 
 }

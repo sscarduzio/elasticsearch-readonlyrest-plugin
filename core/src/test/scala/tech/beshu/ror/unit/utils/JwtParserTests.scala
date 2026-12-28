@@ -81,6 +81,10 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
         s"$signingInput.${Base64.getUrlEncoder.withoutPadding().encodeToString(mac.doFinal(signingInput.getBytes(UTF_8)))}"
       JwtParser.hmac(weakKey).parse(token).left.value.message should include("Invalid HMAC key")
     }
+    "report a key error only for a key with less than 256 bits" in {
+      JwtParser.hmac(Array.fill[Byte](16)(1)).keyError.map(_.message).getOrElse("") should include("Invalid HMAC key")
+      JwtParser.hmac(hmacKey).keyError should be(None)
+    }
     "reject an unsigned token" in {
       val token = new PlainJWT(userClaims).serialize()
       JwtParser.hmac(hmacKey).parse(token).isLeft should be(true)
@@ -194,6 +198,12 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
       val token = s"$signingInput.${Base64.getUrlEncoder.withoutPadding().encodeToString(signer.sign())}"
       JwtParser.rsa(weakKeyPair.getPublic).parse(token).isLeft should be(true)
     }
+    "report a key error only for a key with less than 2048 bits" in {
+      JwtParser.rsa(keyPair("RSA", _.initialize(1024)).getPublic).keyError.map(_.message).getOrElse("") should include(
+        "1024 bits"
+      )
+      JwtParser.rsa(rsaKeyPair.getPublic).keyError should be(None)
+    }
     "reject a token when the key is not a RSA key" in {
       val token = ecToken(ecKeyPair, Curve.P_256, JWSAlgorithm.ES256)
       JwtParser.rsa(ecKeyPair.getPublic).parse(token).isLeft should be(true)
@@ -305,6 +315,26 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
           "ids" -> List[AnyRef](Integer.valueOf(1), Map[String, AnyRef]("id" -> Integer.valueOf(-2)).asJava).asJava
         ).asJava
       )
+    }
+    "return the date claims as Long epoch seconds" in {
+      val claims = JwtParser
+        .hmac(hmacKey)
+        .parse(
+          hmacToken(hmacKey, """{"exp":"4102444800","iat":1700000000,"nbf":"2000-01-01T00:00:00.500Z","jti":"id"}""")
+        )
+        .value
+        .claims
+        .value
+      claims.get("exp") should be(java.lang.Long.valueOf(4102444800L))
+      claims.get("iat") should be(java.lang.Long.valueOf(1700000000L))
+      claims.get("iat").getClass should be(classOf[java.lang.Long])
+      claims.get("nbf") should be(java.lang.Long.valueOf(946684800L))
+      claims.get("nbf").getClass should be(classOf[java.lang.Long])
+    }
+    "leave out an empty date claim" in {
+      val claims = JwtParser.hmac(hmacKey).parse(hmacToken(hmacKey, """{"exp":"","iat":[]}""")).value.claims.value
+      claims.containsKey("exp") should be(false)
+      claims.containsKey("iat") should be(false)
     }
     "not use an int-range number as a group ID or a variable value" in {
       implicit val requestId: RequestId = RequestId("test")

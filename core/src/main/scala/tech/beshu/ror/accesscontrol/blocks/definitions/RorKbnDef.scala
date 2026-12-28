@@ -29,10 +29,12 @@ final case class RorKbnDef(override val id: Name, checkMethod: SignatureCheckMet
   override type Id = Name
   override val idShow: Show[Name] = Show.show(_.value.value)
 
-  lazy val parser: JwtParser = checkMethod match {
-    case SignatureCheckMethod.Hmac(rawKey) => JwtParser.hmac(rawKey)
-    case SignatureCheckMethod.Rsa(pubKey)  => JwtParser.rsa(pubKey)
-    case SignatureCheckMethod.Ec(pubKey)   => JwtParser.ec(pubKey)
+  lazy val parser: JwtParser = JwtParser.withKeyErrorLogged(s"ROR Kibana definition '${idShow.show(id)}'") {
+    checkMethod match {
+      case SignatureCheckMethod.Hmac(rawKey) => JwtParser.hmac(rawKey)
+      case SignatureCheckMethod.Rsa(pubKey)  => JwtParser.rsa(pubKey)
+      case SignatureCheckMethod.Ec(pubKey)   => JwtParser.ec(pubKey)
+    }
   }
 
 }

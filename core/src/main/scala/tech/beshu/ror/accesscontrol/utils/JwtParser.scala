@@ -22,6 +22,7 @@ import com.nimbusds.jose.util.{Base64URL, JSONObjectUtils}
 import com.nimbusds.jose.{Header, JWEHeader, JWSObject, JWSVerifier}
 import tech.beshu.ror.accesscontrol.domain.Jwt
 import tech.beshu.ror.accesscontrol.utils.JwtParser.ParsingError
+import tech.beshu.ror.utils.RequestIdAwareLogging
 
 import java.security.PublicKey
 import java.security.interfaces.{ECPublicKey, RSAPublicKey}
@@ -36,9 +37,12 @@ import scala.util.Try
  */
 sealed trait JwtParser {
   def parse(token: String): Either[ParsingError, Jwt.Payload]
+
+  // The error of a key that cannot verify any token, for example a HMAC key with less than 256 bits.
+  def keyError: Option[ParsingError]
 }
 
-object JwtParser {
+object JwtParser extends RequestIdAwareLogging {
 
   final case class ParsingError(message: String)
 
@@ -71,7 +75,19 @@ object JwtParser {
    */
   val withoutSignatureCheck: JwtParser = new SignatureIgnoringParser
 
+  /**
+   * Logs the key error of the parser at ERROR. Without it, a wrong key shows only as a DEBUG line on each request.
+   */
+  def withKeyErrorLogged(definitionDescription: String)(parser: JwtParser): JwtParser = {
+    parser.keyError.foreach { error =>
+      noRequestIdLogger.error(s"$definitionDescription rejects every token. ${error.message}")
+    }
+    parser
+  }
+
   private final class SignatureVerifyingParser(verifier: Either[ParsingError, JWSVerifier]) extends JwtParser {
+
+    override val keyError: Option[ParsingError] = verifier.left.toOption
 
     override def parse(token: String): Either[ParsingError, Jwt.Payload] = for {
       jwsVerifier <- verifier
@@ -85,6 +101,8 @@ object JwtParser {
   }
 
   private final class SignatureIgnoringParser extends JwtParser {
+
+    override val keyError: Option[ParsingError] = None
 
     override def parse(token: String): Either[ParsingError, Jwt.Payload] = token.split("\\.").toList match {
       case header :: payload :: _ =>
@@ -121,9 +139,10 @@ object JwtParser {
       _ <- validateAudienceClaim(json)
       expiration <- dateClaim(json, "exp")
       notBefore <- dateClaim(json, "nbf")
-      _ <- dateClaim(json, "iat")
+      issuedAt <- dateClaim(json, "iat")
       _ <- validateTimeClaims(expiration, notBefore, Instant.now())
-    } yield Jwt.Payload(Jwt.Claims(withNumbersAsInOrgJson(withAudienceAsList(json))))
+      dates = List("exp" -> expiration, "nbf" -> notBefore, "iat" -> issuedAt)
+    } yield Jwt.Payload(Jwt.Claims(withDatesAsEpochSeconds(withNumbersAsInOrgJson(withAudienceAsList(json)), dates)))
 
   private val stringClaimNames = List("iss", "sub", "jti")
 
@@ -149,6 +168,19 @@ object JwtParser {
       values.forEach((name, item) => converted.put(name.toString, orgJsonValue(item.asInstanceOf[AnyRef])))
       converted
     case other => other
+  }
+
+  // A date claim is always a Long of epoch seconds, also when the token holds a string or an int-range number.
+  private def withDatesAsEpochSeconds(
+      json: java.util.Map[String, AnyRef],
+      dates: List[(String, Option[Instant])]
+  ): java.util.Map[String, AnyRef] = {
+    val claims = new java.util.LinkedHashMap[String, AnyRef](json)
+    dates.foreach {
+      case (name, Some(date)) => claims.put(name, java.lang.Long.valueOf(date.getEpochSecond))
+      case (name, None)       => claims.remove(name)
+    }
+    claims
   }
 
   private def withAudienceAsList(json: java.util.Map[String, AnyRef]): java.util.Map[String, AnyRef] = {
