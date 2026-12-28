@@ -59,6 +59,7 @@ readonlyrest:
       signature_algo: NONE
       external_validator:
         url: "http://{EXT1_HOST}:{EXT1_PORT}/jwt/accepting"
+        success_status_code: 200
       user_claim: user
 
     - name: jwt6
@@ -66,4 +67,5 @@ readonlyrest:
       signature_algo: NONE
       external_validator:
         url: "http://{EXT1_HOST}:{EXT1_PORT}/jwt/rejecting"
+        success_status_code: 200
       user_claim: user
