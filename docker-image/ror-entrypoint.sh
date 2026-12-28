@@ -43,8 +43,6 @@ case "${ES_JAVA_OPTS:-}" in
 esac
 export ES_JAVA_OPTS="-XX:-UseBASE64Intrinsics${ES_JAVA_OPTS:+ $ES_JAVA_OPTS}"
 
-# chroot --userspec runs ES as elasticsearch. It does not set HOME and changes the directory to /, so we set both.
-# exec makes ES get the docker stop signal, so ES stops gracefully.
-export HOME=/usr/share/elasticsearch
-exec chroot --userspec=elasticsearch:elasticsearch / \
-  bash -c "cd \"$HOME\" && exec /usr/local/bin/docker-entrypoint.sh \"\$@\"" bash "$@"
+# exec: Elasticsearch must replace this shell. Without it, on docker stop the shell gets SIGTERM
+# and dies (or ignores it as PID 1), and Elasticsearch is killed without a graceful stop.
+exec gosu elasticsearch /usr/local/bin/docker-entrypoint.sh "$@"
