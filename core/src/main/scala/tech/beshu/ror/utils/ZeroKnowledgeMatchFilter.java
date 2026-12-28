@@ -56,8 +56,7 @@ public class ZeroKnowledgeMatchFilter {
         continue;
       }
 
-      StringPatternsMatcherJava revMatcher =
-          new StringPatternsMatcherJava(Sets.newHashSet(i), matcher.getCaseSensitivity());
+      StringPatternsMatcherJava revMatcher = matcher.withPatterns(Sets.newHashSet(i));
       Set<String> matched = revMatcher.filter(matcher.getPatterns());
 
       if (!matched.isEmpty()) {

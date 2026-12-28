@@ -278,6 +278,9 @@ class UnboundidLdapConnectionPoolTests
 
     override def ensureConnectionValidForCheckout(connection: LDAPConnection): Unit = {
       if (!droppedConnection) {
+        // The server closes only the connections it registered. An anonymous connect sends no request, so one round
+        // trip first makes sure the server registered this one.
+        connection.getRootDSE()
         server.closeAllConnections(false)
         val deadline = System.nanoTime() + 10.seconds.toNanos
         while (connection.isConnected && System.nanoTime() < deadline) Thread.sleep(10)

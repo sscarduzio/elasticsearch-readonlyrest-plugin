@@ -17,10 +17,8 @@
 package tech.beshu.ror.utils;
 
 import scala.jdk.CollectionConverters;
-import tech.beshu.ror.accesscontrol.domain.CaseSensitivity;
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher;
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher$;
-import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable$;
 import tech.beshu.ror.utils.JavaUtils.Sets;
 import tech.beshu.ror.utils.set.CovariantSet;
 
@@ -30,26 +28,22 @@ public class StringPatternsMatcherJava {
 
   private final PatternsMatcher<String> underlyingMatcher;
 
-  public StringPatternsMatcherJava(Iterable<String> patterns, CaseSensitivity caseSensitivity) {
-    this.underlyingMatcher =
-        PatternsMatcher$.MODULE$.create(
-            CollectionConverters.IterableHasAsScala(patterns).asScala(),
-            Matchable$.MODULE$.matchable(s -> s, caseSensitivity));
+  // A String matcher with the patterns, the case sensitivity and the star-in-value mode of
+  // `matcher`
+  public StringPatternsMatcherJava(PatternsMatcher<?> matcher) {
+    this.underlyingMatcher = PatternsMatcher$.MODULE$.createLike(matcher.patterns(), matcher);
   }
 
-  public StringPatternsMatcherJava(PatternsMatcher<?> matcher) {
-    this.underlyingMatcher =
-        PatternsMatcher$.MODULE$.create(
-            matcher.patterns(), Matchable$.MODULE$.matchable(s -> s, matcher.caseSensitivity()));
+  // A matcher of other patterns, with the case sensitivity and the star-in-value mode of this one
+  public StringPatternsMatcherJava withPatterns(Set<String> patterns) {
+    return new StringPatternsMatcherJava(
+        PatternsMatcher$.MODULE$.createLike(
+            CollectionConverters.IterableHasAsScala(patterns).asScala(), underlyingMatcher));
   }
 
   public Set<String> getPatterns() {
     return Sets.newHashSet(
         CollectionConverters.IterableHasAsJava(underlyingMatcher.patterns()).asJava());
-  }
-
-  public CaseSensitivity getCaseSensitivity() {
-    return underlyingMatcher.caseSensitivity();
   }
 
   public boolean match(String haystack) {

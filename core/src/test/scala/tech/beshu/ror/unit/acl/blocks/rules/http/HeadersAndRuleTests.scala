@@ -102,6 +102,17 @@ class HeadersAndRuleTests extends AnyWordSpec with MockFactory {
             )
           }
         }
+        "the required header value has `?` and the request value has one character or `*` there" in {
+          // A header value is a literal, so `?` matches any one character, `*` too
+          assertMatchRule(
+            configuredHeaders = NonEmptySet.of(requiredHeaderFrom("hkey" -> "blocked-?")),
+            requestHeaders = UniqueList.of(headerFrom("hkey" -> "blocked-a"))
+          )
+          assertMatchRule(
+            configuredHeaders = NonEmptySet.of(requiredHeaderFrom("hkey" -> "blocked-?")),
+            requestHeaders = UniqueList.of(headerFrom("hkey" -> "blocked-*"))
+          )
+        }
         "not allowed header and value syntax is used" in {
           assertMatchRule(
             configuredHeaders = NonEmptySet.of(forbiddenHeaderFrom("hkey" -> "test")),
@@ -190,6 +201,16 @@ class HeadersAndRuleTests extends AnyWordSpec with MockFactory {
         assertNotMatchRule(
           configuredHeaders = NonEmptySet.of(forbiddenHeaderFrom("hkey" -> "*")),
           requestHeaders = UniqueList.of(headerFrom("hkey" -> "test"))
+        )
+      }
+      "the not allowed header value has `?` and the request value has one character or `*` there" in {
+        assertNotMatchRule(
+          configuredHeaders = NonEmptySet.of(forbiddenHeaderFrom("hkey" -> "blocked-?")),
+          requestHeaders = UniqueList.of(headerFrom("hkey" -> "blocked-a"))
+        )
+        assertNotMatchRule(
+          configuredHeaders = NonEmptySet.of(forbiddenHeaderFrom("hkey" -> "blocked-?")),
+          requestHeaders = UniqueList.of(headerFrom("hkey" -> "blocked-*"))
         )
       }
       "at least one not allowed header and value is present" in {

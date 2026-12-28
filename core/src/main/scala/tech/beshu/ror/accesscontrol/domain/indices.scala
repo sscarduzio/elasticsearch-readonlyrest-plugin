@@ -28,6 +28,7 @@ import tech.beshu.ror.accesscontrol.domain.ClusterIndexName.Remote.ClusterName
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
 import tech.beshu.ror.accesscontrol.matchers.WildcardPattern
+import tech.beshu.ror.accesscontrol.matchers.WildcardPattern.QuestionMark
 import tech.beshu.ror.accesscontrol.orders.requestedIndexOrder
 import tech.beshu.ror.accesscontrol.request.BaseEsContext
 import tech.beshu.ror.syntax.*
@@ -79,7 +80,7 @@ object IndexName {
   def fromNes(value: NonEmptyString): IndexName =
     IndexName.Pattern.fromString(value).getOrElse(IndexName.Full.fromNes(value))
 
-  implicit val matchableIndexName: Matchable[IndexName] = Matchable.matchable {
+  implicit val matchableIndexName: Matchable[IndexName] = Matchable.namePattern {
     case IndexName.Full(name)           => name
     case IndexName.Pattern(namePattern) => namePattern
   }
@@ -90,7 +91,6 @@ final case class KibanaIndexName(underlying: ClusterIndexName.Local) extends Eag
 
 object KibanaIndexName {
 
-  val devNullKibana: KibanaIndexName = KibanaIndexName(Local(IndexName.Full(nes(".kibana-devnull"))))
   val default: KibanaIndexName = KibanaIndexName(Local(IndexName.Full(nes(".kibana"))))
 
   private val kibanaIndicesRegexesCache: Cache[KibanaIndexName, Vector[Regex]] =
@@ -103,9 +103,8 @@ object KibanaIndexName {
     }
 
   private def createKibanaRelatedIndicesRegexes(kibanaIndex: KibanaIndexName) = {
-    // The index name is admin-configured and may contain regex metacharacters (the default `.kibana`
-    // already has a `.`). Quote it so it matches literally — same fix as `nonStrictAllowedPathsPatternFor`
-    // in `BaseKibanaRule`. The `\d+\.\d+` version suffixes stay real regex.
+    // The Kibana index name comes from the settings and can contain regex metacharacters (the default `.kibana` has
+    // a `.`). It is quoted, so it matches literally. The version suffixes (`\d+\.\d+`) stay regex.
     val idx = Pattern.quote(kibanaIndex.stringify)
     Vector(
       s"""^${idx}_\\d+\\.\\d+\\.\\d+$$""".r, // eg. .kibana_8.0.0
@@ -132,9 +131,8 @@ object KibanaIndexName {
   }
 
   private def getKibanaRelatedIndicesRegexes(kibanaIndex: KibanaIndexName) =
-    // Caffeine's atomic loader compiles the regex vector at most once per Kibana index even under
-    // concurrent first access, instead of the racy `getIfPresent`/`put` (both threads miss, both
-    // compile). Matches the pattern used by `nonStrictAllowedPathsPatternCache` in `BaseKibanaRule`.
+    // The atomic loader of Caffeine compiles the regexes at most once per Kibana index, also when two threads ask
+    // for the same Kibana index at the same time.
     kibanaIndicesRegexesCache.get(kibanaIndex, createKibanaRelatedIndicesRegexes)
 
   extension (indexName: ClusterIndexName)
@@ -231,7 +229,7 @@ object ClusterIndexName {
       else nonexistentIndex
     } get
 
-    implicit val matchableClusterIndexNameLocal: Matchable[ClusterIndexName.Local] = Matchable.matchable(_.stringify)
+    implicit val matchableClusterIndexNameLocal: Matchable[ClusterIndexName.Local] = Matchable.namePattern(_.stringify)
   }
 
   final case class Remote(value: IndexName, cluster: ClusterName) extends ClusterIndexName with EagerHashCode
@@ -255,7 +253,7 @@ object ClusterIndexName {
       final case class Pattern private (value: NonEmptyString) extends ClusterName with EagerHashCode {
         // ES reads only "*" as a wildcard in the cluster part, so "?" matches only itself
         private[ror] lazy val esWildcardPattern: WildcardPattern =
-          new WildcardPattern(value.value, singleCharWildcard = false)
+          WildcardPattern(value.value, QuestionMark.PlainChar)
       }
 
       object Pattern {
@@ -285,7 +283,7 @@ object ClusterIndexName {
 
       val wildcard: ClusterName.Pattern = Pattern.unsafeFromNes(nes("*"))
 
-      implicit val matchableClusterName: Matchable[ClusterName] = Matchable.matchable(_.stringify)
+      implicit val matchableClusterName: Matchable[ClusterName] = Matchable.namePattern(_.stringify)
 
       extension (clusterName: ClusterName)
 
@@ -315,7 +313,8 @@ object ClusterIndexName {
       else s"${clusterName.stringify}:$nonexistentIndex"
     } get
 
-    implicit val matchableClusterIndexNameRemote: Matchable[ClusterIndexName.Remote] = Matchable.matchable(_.stringify)
+    implicit val matchableClusterIndexNameRemote: Matchable[ClusterIndexName.Remote] =
+      Matchable.namePattern(_.stringify)
   }
 
   def fromString(value: String): Option[ClusterIndexName] = {
@@ -329,7 +328,7 @@ object ClusterIndexName {
   def unsafeFromString(value: String): ClusterIndexName =
     fromString(value).getOrElse(throw new IllegalStateException(s"Cannot create an index name from '${value.show}'"))
 
-  implicit val matchableClusterIndexName: Matchable[ClusterIndexName] = Matchable.matchable(_.stringify)
+  implicit val matchableClusterIndexName: Matchable[ClusterIndexName] = Matchable.namePattern(_.stringify)
 
   implicit val eqIndexName: Eq[ClusterIndexName] = Eq.fromUniversalEquals
 

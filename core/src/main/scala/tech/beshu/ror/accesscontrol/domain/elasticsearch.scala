@@ -29,6 +29,7 @@ import tech.beshu.ror.accesscontrol.domain.FieldLevelSecurity.FieldsRestrictions
 import tech.beshu.ror.accesscontrol.domain.FieldLevelSecurity.RequestFieldsUsage.UsedField.SpecificField
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
 import tech.beshu.ror.accesscontrol.matchers.WildcardPattern
+import tech.beshu.ror.accesscontrol.matchers.WildcardPattern.QuestionMark
 import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.uniquelist.UniqueNonEmptyList
 
@@ -158,7 +159,7 @@ object Action {
   }
 
   implicit val eqAction: Eq[Action] = Eq.fromUniversalEquals
-  implicit val matchableAction: Matchable[Action] = Matchable.matchable(_.value)
+  implicit val matchableAction: Matchable[Action] = Matchable.literal(_.value)
 }
 
 final case class DocumentId(value: String) extends AnyVal
@@ -205,7 +206,7 @@ object RepositoryName {
 
   implicit val eqRepository: Eq[RepositoryName] = Eq.fromUniversalEquals
 
-  implicit val matchableRepositoryName: Matchable[RepositoryName] = Matchable.matchable {
+  implicit val matchableRepositoryName: Matchable[RepositoryName] = Matchable.namePattern {
     case Full(name)           => name.value
     case Pattern(namePattern) => namePattern.value
     case All                  => "*"
@@ -262,7 +263,7 @@ object SnapshotName {
 
   implicit val eqSnapshotName: Eq[SnapshotName] = Eq.fromUniversalEquals
 
-  implicit val matchableSnapshotName: Matchable[SnapshotName] = Matchable.matchable {
+  implicit val matchableSnapshotName: Matchable[SnapshotName] = Matchable.namePattern {
     case Full(name)           => name.value
     case Pattern(namePattern) => namePattern.value
     case All                  => "*"
@@ -320,7 +321,7 @@ object DataStreamName {
 
   implicit val eqDataStreamName: Eq[DataStreamName] = Eq.fromUniversalEquals
 
-  implicit val matchableDataStreamName: Matchable[DataStreamName] = Matchable.matchable {
+  implicit val matchableDataStreamName: Matchable[DataStreamName] = Matchable.namePattern {
     case Full(name)           => name.value
     case Pattern(namePattern) => namePattern.value
     case All                  => "*"
@@ -428,7 +429,7 @@ object FieldLevelSecurity {
     final case class DocumentField(value: NonEmptyString) {
       // ES `_source` filtering treats `?` literally, so `?` is not a wildcard here.
       private[ror] lazy val fieldPartPatterns: List[WildcardPattern] =
-        value.value.split("\\.").toList.map(new WildcardPattern(_, singleCharWildcard = false))
+        value.value.split("\\.").toList.map(WildcardPattern(_, QuestionMark.PlainChar))
     }
 
     sealed trait AccessMode

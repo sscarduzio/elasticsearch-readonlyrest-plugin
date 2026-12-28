@@ -18,16 +18,16 @@ package tech.beshu.ror.accesscontrol.matchers
 
 import scala.annotation.tailrec
 
-// A glob without regex. `*` matches any characters. With `singleCharWildcard`, `?` matches one character.
+// A glob without regex. `*` matches any characters. `questionMark` says what `?` matches.
 // Every other character matches only itself, case-sensitively.
 // The value can come from the request, so matching does not backtrack: it finds each text piece between two `*`
 // at its first position, from left to right. The time is linear in the value length.
-final class WildcardPattern(pattern: String, singleCharWildcard: Boolean) {
+final class WildcardPattern private (pattern: String, questionMark: WildcardPattern.QuestionMark) {
 
   import WildcardPattern.Piece
 
   private val pieces: Array[Piece] =
-    pattern.split("\\*", -1).map(new Piece(_, singleCharWildcard))
+    pattern.split("\\*", -1).map(new Piece(_, questionMark))
   private val prefix: Piece = pieces.head
   private val suffix: Piece = pieces.last
   private val infixes: Array[Piece] = pieces.slice(1, pieces.length - 1)
@@ -54,20 +54,35 @@ final class WildcardPattern(pattern: String, singleCharWildcard: Boolean) {
 
 object WildcardPattern {
 
+  def apply(pattern: String, questionMark: QuestionMark): WildcardPattern = new WildcardPattern(pattern, questionMark)
+
+  enum QuestionMark {
+    // `?` matches only itself
+    case PlainChar
+    // `?` matches any one character
+    case AnyChar
+    // `?` matches any one character but `*`. So when the value is a pattern, a match covers each name of the value.
+    case AnyCharExceptStar
+  }
+
   // Text between two `*`.
-  private final class Piece(text: String, singleCharWildcard: Boolean) {
+  private final class Piece(text: String, questionMark: QuestionMark) {
 
     val length: Int = text.length
 
-    private val hasSingleCharWildcard = singleCharWildcard && text.indexOf('?') >= 0
+    private val hasSingleCharWildcard = questionMark != QuestionMark.PlainChar && text.indexOf('?') >= 0
 
     def isAt(value: String, offset: Int): Boolean =
       if (!hasSingleCharWildcard) value.startsWith(text, offset)
       else {
         var i = 0
-        while (i < length && (text.charAt(i) == '?' || text.charAt(i) == value.charAt(offset + i))) i += 1
+        while (i < length && charMatches(text.charAt(i), value.charAt(offset + i))) i += 1
         i == length
       }
+
+    private def charMatches(patternChar: Char, valueChar: Char): Boolean =
+      if (patternChar == '?') questionMark == QuestionMark.AnyChar || valueChar != '*'
+      else patternChar == valueChar
 
     // The first index in [from, last] where the piece is, or -1.
     def firstIndexIn(value: String, from: Int, last: Int): Int = {

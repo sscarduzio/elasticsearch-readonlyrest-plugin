@@ -17,9 +17,11 @@
 package tech.beshu.ror.unit.acl.blocks.rules.indices
 
 import cats.data.NonEmptySet
+import monix.execution.Scheduler.Implicits.global
 import tech.beshu.ror.accesscontrol.blocks.BlockContext.MultiIndexRequestBlockContext.Indices
+import tech.beshu.ror.accesscontrol.blocks.Decision.Denied
 import tech.beshu.ror.accesscontrol.domain.LoggedUser.DirectlyLoggedUser
-import tech.beshu.ror.accesscontrol.domain.{KibanaIndexName, User}
+import tech.beshu.ror.accesscontrol.domain.{Action, KibanaIndexName, User}
 import tech.beshu.ror.accesscontrol.orders.custerIndexNameOrder
 import tech.beshu.ror.mocks.MockEsServices
 import tech.beshu.ror.mocks.MockEsServices.MockEsClusterService
@@ -28,6 +30,8 @@ import tech.beshu.ror.utils.TestsUtils.*
 
 trait IndicesRuleLocalIndexTests {
   this: BaseIndicesRuleTests =>
+
+  private lazy val putDataStreamLifecycleAction = Action("indices:admin/data_stream/lifecycle/put")
 
   "An IndicesRule" should {
     "match" when {
@@ -434,6 +438,45 @@ trait IndicesRuleLocalIndexTests {
             bc.copy(
               blockMetadata = bc.blockMetadata.withKibanaIndex(KibanaIndexName(localIndexName(".kibana")))
             ),
+        )
+      }
+    }
+    "check a write request with a pattern against each name that the pattern can match" when {
+      val clusterWithLogs = Some(
+        MockEsServices.`with`(
+          MockEsClusterService(
+            allIndicesAndAliases = Set(
+              fullLocalIndexWithAliases(fullIndexName("logs-a")),
+              fullLocalIndexWithAliases(fullIndexName("logs-secret"))
+            )
+          )
+        )
+      )
+      "`?` is configured and `*` is requested" in {
+        val result = checkIndexRequest(
+          configuredValues = NonEmptySet.of(indexNameVar("logs-?")),
+          requestIndices = Set(requestedIndex("logs-*")),
+          esServices = clusterWithLogs,
+          action = putDataStreamLifecycleAction
+        ).runSyncUnsafe()
+        inside(result) { case Denied(_) => }
+      }
+      "`?` is configured and `?` is requested" in {
+        assertMatchRuleForIndexRequest(
+          configured = NonEmptySet.of(indexNameVar("logs-?")),
+          requestIndices = Set(requestedIndex("logs-?")),
+          esServices = clusterWithLogs,
+          filteredRequestedIndices = Set(requestedIndex("logs-?")),
+          action = putDataStreamLifecycleAction
+        )
+      }
+      "`*` is configured and a narrower pattern is requested" in {
+        assertMatchRuleForIndexRequest(
+          configured = NonEmptySet.of(indexNameVar("logs-*")),
+          requestIndices = Set(requestedIndex("logs-s*")),
+          esServices = clusterWithLogs,
+          filteredRequestedIndices = Set(requestedIndex("logs-s*")),
+          action = putDataStreamLifecycleAction
         )
       }
     }

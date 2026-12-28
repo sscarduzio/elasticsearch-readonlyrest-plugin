@@ -77,12 +77,60 @@ mirror_is_on() {
   [ "$flag" != "false" ]
 }
 
-# Asks the pull-through cache by digest, never by tag: a digest names the exact bytes.
-mirror_has_digest() {
-  local digest=$1 headers
-  headers=$(manifest_head "$MIRROR_HOST" "$REPOSITORY" "$digest") || return 1
-  [ "$(tail -1 <<<"$headers")" = "200" ]
+# Downloads manifest <digest> from the mirror into <file> and checks its digest.
+mirror_manifest() {
+  local digest=$1 file=$2 code
+  code=$(curl -sS --max-time 20 -o "$file" -w '%{http_code}' -H "Accept: ${MANIFEST_ACCEPT}" \
+    "https://${MIRROR_HOST}/v2/${REPOSITORY}/manifests/${digest}") || code=000
+  if [ "$code" != 200 ]; then
+    ci_log "${MIRROR_HOST} cannot serve manifest ${digest}: HTTP ${code} $(head -c 300 "$file" 2>/dev/null)"
+    return 1
+  fi
+  [ "sha256:$(sha256sum "$file" | cut -d' ' -f1)" = "$digest" ] || { ci_log "${MIRROR_HOST} served wrong bytes for ${digest}."; return 1; }
 }
+
+# Asks the mirror for the first byte of blob <digest>. On a miss the mirror fetches the whole blob
+# before it answers, so a large missing layer takes minutes.
+mirror_blob() {
+  local digest=$1 file=$2 code
+  code=$(curl -sS -L --max-time 300 -r 0-0 -o "$file" -w '%{http_code}' \
+    "https://${MIRROR_HOST}/v2/${REPOSITORY}/blobs/${digest}") || code=000
+  case "$code" in
+    200|206) ;;
+    *) ci_log "${MIRROR_HOST} cannot serve blob ${digest}: HTTP ${code} $(head -c 300 "$file" 2>/dev/null)"; return 1 ;;
+  esac
+}
+
+# Asks the pull-through cache by digest, never by tag: a digest names the exact bytes. Passes only
+# when the mirror serves every part a pull reads: the index, each platform manifest, its config and layers.
+mirror_serves_image() (
+  local digest=$1 dir children blobs d i=0 status=0
+  local -a pids=()
+  dir=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$dir'" EXIT
+  mirror_manifest "$digest" "$dir/top" || return 1
+  children=$(jq -r 'if .manifests then .manifests[]
+      | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest") | .digest else empty end' "$dir/top") || return 1
+  if [ -z "$children" ]; then
+    jq -e '.layers' "$dir/top" >/dev/null || { ci_log "${digest} has no platform manifest."; return 1; }
+    cp "$dir/top" "$dir/m0"
+  else
+    for d in $children; do
+      mirror_manifest "$d" "$dir/m$i" || return 1
+      i=$((i + 1))
+    done
+  fi
+  blobs=$(jq -r '.config.digest, .layers[].digest' "$dir"/m* | sort -u) || return 1
+  # Parallel, as docker pulls: one slow layer does not add to the others.
+  for d in $blobs; do
+    mirror_blob "$d" "$dir/${d#sha256:}" & pids+=("$!")
+  done
+  for d in "${pids[@]}"; do
+    wait "$d" || status=1
+  done
+  return "$status"
+)
 
 # Only the head of develop may move the develop tag. The rule is here, not in a workflow line,
 # because a pull request runs its own copy of the workflow files.
@@ -92,8 +140,8 @@ is_develop_head() {
   [ -n "$develop_head" ] && [ "$develop_head" = "$(git rev-parse HEAD)" ]
 }
 
-# Selects the commit image, or the develop image when the commit image is missing, then chooses
-# mirror.gcr.io by digest or Docker Hub by tag. A mirror fault falls back to Docker Hub.
+# Selects the commit image, or the develop image when the commit image is missing, then pulls it by
+# digest from mirror.gcr.io or Docker Hub. A mirror fault falls back to Docker Hub with the same digest.
 select_image() {
   local commit_img image missing=false digest pull_ref
   commit_img=$(commit_tag)
@@ -106,12 +154,13 @@ select_image() {
     [ -n "$digest" ] || { ci_log "No image $image."; return 1; }
   fi
 
+  # A tag can move between jobs; the digest keeps every job on the image that this step checked.
   if ! mirror_is_on; then
     ci_log "This run skips the mirror: ROR_DOCKER_HUB_MIRROR is false."
-    pull_ref=$image
-  elif ! mirror_has_digest "$digest"; then
+    pull_ref="${image%:*}@${digest}"
+  elif ! mirror_serves_image "$digest"; then
     ci_log "This run skips the mirror: ${MIRROR_HOST} cannot serve ${digest}."
-    pull_ref=$image
+    pull_ref="${image%:*}@${digest}"
   else
     pull_ref="${MIRROR_HOST}/${REPOSITORY}@${digest}"
   fi

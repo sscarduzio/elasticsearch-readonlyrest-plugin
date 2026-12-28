@@ -22,7 +22,6 @@ import tech.beshu.ror.accesscontrol.blocks.rules.Rule.RegularRule
 import tech.beshu.ror.accesscontrol.blocks.rules.http.BaseHeaderRule.Settings
 import tech.beshu.ror.accesscontrol.domain.{AccessRequirement, Header}
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
-import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
 import tech.beshu.ror.utils.uniquelist.UniqueList
 
 abstract class BaseHeaderRule(val settings: Settings) extends RegularRule
@@ -56,8 +55,7 @@ object BaseHeaderRule {
 
     def compile(accessRequirement: AccessRequirement[Header]): CompiledHeaderRequirementMatcher = {
       val pattern = accessRequirement.value
-      implicit val matchable: Matchable[String] = Matchable.caseSensitiveStringMatchable
-      val valueMatcher = PatternsMatcher.create(pattern.value.value :: Nil)
+      val valueMatcher = PatternsMatcher.forLiterals(pattern.value.value :: Nil)
       val matches: Header => Boolean =
         header => header.name === pattern.name && valueMatcher.`match`(header.value.value)
       new CompiledHeaderRequirementMatcher(accessRequirement, matches)

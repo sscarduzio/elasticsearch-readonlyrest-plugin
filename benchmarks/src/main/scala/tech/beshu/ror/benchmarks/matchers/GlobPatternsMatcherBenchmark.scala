@@ -19,7 +19,7 @@ package tech.beshu.ror.benchmarks.matchers
 import org.openjdk.jmh.annotations.*
 import org.openjdk.jmh.infra.Blackhole
 import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher
-import tech.beshu.ror.accesscontrol.matchers.PatternsMatcher.Matchable
+import tech.beshu.ror.accesscontrol.domain.CaseSensitivity
 
 import java.util.concurrent.TimeUnit
 import scala.util.Random
@@ -51,16 +51,12 @@ class GlobPatternsMatcherBenchmark {
 
   @Setup(Level.Trial)
   def setup(): Unit = {
-    fewCaseSensitive = createMatcher(fewPatterns, Matchable.caseSensitiveStringMatchable)
-    manyCaseSensitive = createMatcher(manyPatterns, Matchable.caseSensitiveStringMatchable)
-    manyCaseInsensitive = createMatcher(manyPatterns, Matchable.caseInsensitiveStringMatchable)
-    manyComplex = PatternsMatcher.create[String]((0 until manyPatterns).map(idx => s"index-*-$idx"))(
-      using Matchable.caseSensitiveStringMatchable
-    )
-    manyComplexWithSingleChar = PatternsMatcher.create[String]((0 until manyPatterns).map(idx => s"index-$idx-?*"))(
-      using Matchable.caseSensitiveStringMatchable
-    )
-    manyWildcards = PatternsMatcher.create[String](List("*a*a*a*a*a*c*b"))(using Matchable.caseSensitiveStringMatchable)
+    fewCaseSensitive = createMatcher(fewPatterns, CaseSensitivity.Enabled)
+    manyCaseSensitive = createMatcher(manyPatterns, CaseSensitivity.Enabled)
+    manyCaseInsensitive = createMatcher(manyPatterns, CaseSensitivity.Disabled)
+    manyComplex = PatternsMatcher.forLiterals((0 until manyPatterns).map(idx => s"index-*-$idx"))
+    manyComplexWithSingleChar = PatternsMatcher.forLiterals((0 until manyPatterns).map(idx => s"index-$idx-?*"))
+    manyWildcards = PatternsMatcher.forLiterals(List("*a*a*a*a*a*c*b"))
     longAlmostMatch = "a" * 10000 + "b"
     candidates = createCandidates()
     candidatesList = candidates.toList
@@ -90,8 +86,8 @@ class GlobPatternsMatcherBenchmark {
   def filterAll_manyPatterns_caseSensitive(bh: Blackhole): Unit =
     bh.consume(manyCaseSensitive.filter(candidatesList))
 
-  private def createMatcher(patternCount: Int, matchable: Matchable[String]): PatternsMatcher[String] =
-    PatternsMatcher.create[String]((0 until patternCount).map(idx => s"index-$idx-*"))(using matchable)
+  private def createMatcher(patternCount: Int, caseSensitivity: CaseSensitivity): PatternsMatcher[String] =
+    PatternsMatcher.forLiterals((0 until patternCount).map(idx => s"index-$idx-*"), caseSensitivity)
 
   // ~30% of candidates match a prefix; ~70% miss and scan all buckets.
   private def createCandidates(): Array[String] = {
