@@ -273,6 +273,7 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
       )
       val claims = JwtParser.hmac(hmacKey).parse(token).value.claims.value
       claims.get("number") should be(Integer.valueOf(7))
+      claims.get("number").getClass should be(classOf[Integer])
       claims.get("numbers") should be(List[AnyRef](Integer.valueOf(1), java.lang.Long.valueOf(5000000000L)).asJava)
       claims.get("strings") should be(List("a", "b").asJava)
       claims.get("object") should be(Map("key" -> "value").asJava)
@@ -294,8 +295,11 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
         .claims
         .value
       claims.get("n") should be(Integer.valueOf(7))
+      claims.get("n").getClass should be(classOf[Integer])
       claims.get("big") should be(java.lang.Long.valueOf(5000000000L))
+      claims.get("big").getClass should be(classOf[java.lang.Long])
       claims.get("d") should be(new java.math.BigDecimal("1.5"))
+      claims.get("d").getClass should be(classOf[java.math.BigDecimal])
       claims.get("nested") should be(
         Map[String, AnyRef](
           "ids" -> List[AnyRef](Integer.valueOf(1), Map[String, AnyRef]("id" -> Integer.valueOf(-2)).asJava).asJava
