@@ -148,6 +148,12 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
         JwtParser.hmac(hmacKey).parse(hmacToken(hmacKey, claims)).isLeft should be(true)
       }
     }
+    "reject a correctly signed token with a 'zip' header and a plain JSON payload" in {
+      val header = new JWSHeader.Builder(JWSAlgorithm.HS256).customParam("zip", "DEF").build()
+      val jws = new JWSObject(header, new Payload(userClaims.toJSONObject))
+      jws.sign(new MACSigner(hmacKey))
+      JwtParser.hmac(hmacKey).parse(jws.serialize()).left.value.message should include("'zip' header")
+    }
     "reject a token with a compressed payload" in {
       val header = new JWSHeader.Builder(JWSAlgorithm.HS256).customParam("zip", "DEF").build()
       val jws = new JWSObject(header, new Payload(DeflateUtils.compress(userClaims.toString.getBytes(UTF_8))))
@@ -223,6 +229,10 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
       val token = rsaToken(rsaKeyPair)
       val Array(header, payload, _) = token.split("\\.")
       JwtParser.withoutSignatureCheck.parse(s"$header.$payload").isRight should be(true)
+    }
+    "reject a token with a 'zip' header and a plain JSON payload" in {
+      val token = s"${encode("""{"alg":"none","zip":"DEF"}""")}.${encode("""{"sub":"user1"}""")}."
+      JwtParser.withoutSignatureCheck.parse(token).left.value.message should include("'zip' header")
     }
     "reject a token with a header without the 'alg' parameter" in {
       val token = s"${encode("""{"typ":"JWT"}""")}.${encode("""{"sub":"user1"}""")}."

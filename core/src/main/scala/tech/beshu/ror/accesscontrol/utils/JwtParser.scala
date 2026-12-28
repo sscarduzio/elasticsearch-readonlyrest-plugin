@@ -31,7 +31,7 @@ import scala.util.Try
 
 /**
  * Reads the claims of a compact JWS. The parser accepts only a JSON claims payload, and it rejects a token
- * after its `exp` time or before its `nbf` time. It does not decrypt a JWE and it does not decompress a payload.
+ * after its `exp` time or before its `nbf` time. It rejects a JWE and a token with a `zip` header.
  * Instances are immutable and thread-safe.
  */
 sealed trait JwtParser {
@@ -76,6 +76,7 @@ object JwtParser {
     override def parse(token: String): Either[ParsingError, Jwt.Payload] = for {
       jwsVerifier <- verifier
       jws <- attempt("Malformed JWS")(JWSObject.parse(token))
+      _ <- rejectCompression(jws.getHeader)
       isSignatureValid <- attempt("Cannot verify the JWT signature")(jws.verify(jwsVerifier))
       _ <- Either.cond(isSignatureValid, (), ParsingError("The JWT signature is not valid"))
       payload <- payloadFrom(Option(jws.getPayload.toJSONObject))
@@ -93,6 +94,7 @@ object JwtParser {
             case _: JWEHeader => Left(ParsingError("An encrypted JWT (JWE) is not supported"))
             case _            => Right(())
           }
+          _ <- rejectCompression(parsedHeader)
           payloadJson <- attempt("Malformed JWT payload")(
             JSONObjectUtils.parse(new Base64URL(payload).decodeToString())
           )
@@ -103,6 +105,14 @@ object JwtParser {
     }
 
   }
+
+  // A JWS has no compression in RFC 7515. The payload is not decompressed, so a token with a `zip` header is rejected.
+  private def rejectCompression(header: Header): Either[ParsingError, Unit] =
+    Either.cond(
+      !header.getIncludedParams.contains("zip"),
+      (),
+      ParsingError("A compressed JWT (a 'zip' header) is not supported")
+    )
 
   private def payloadFrom(payloadJson: Option[java.util.Map[String, AnyRef]]): Either[ParsingError, Jwt.Payload] =
     for {
