@@ -225,21 +225,6 @@ False positive: CVE-2021-34364 is for "Refined GitHub" (browser extension), not 
     </suppress>
     <suppress>
         <notes><![CDATA[
-   Not exploitable in ROR: CVE-2026-142242 is an unbounded decompression of a compressed JWE
-   (encrypted JWT) in DefaultJwtParser. JJWT 0.13.0 is the last release, and it has no fix.
-   ROR decrypts no JWE. JwtDefForAuthRule and RorKbnDef build each parser with verifyWith(key)
-   or unsecured(), and never with decryptWith(key) or keyLocator(locator). The JWE key lookup
-   thus returns null, and JJWT rejects the token before it decrypts or decompresses the payload.
-   JJWT decompresses a JWS only after it verifies the signature. ROR does not call
-   unsecuredDecompression(), thus JJWT rejects a compressed unsecured JWT.
-   Scoped to 0.13.0. A JJWT upgrade, a parser with a decryption key, or a parser with
-   unsecuredDecompression() needs a new check.
-   ]]></notes>
-        <packageUrl regex="true">^pkg:maven/io\.jsonwebtoken/jjwt-(api|impl|orgjson)@0\.13\.0$</packageUrl>
-        <cve>CVE-2026-142242</cve>
-    </suppress>
-    <suppress>
-        <notes><![CDATA[
    False positive: CVE-2026-54399 and CVE-2026-54428 affect the HTTP/1.1 and HTTP/2 parsers in the
    rewritten Apache HttpComponents Core 5.x line (org.apache.httpcomponents.core5:httpcore5 / httpcore5-h2,
    package org.apache.hc.core5). The CVEs' CPE match criteria (cpe:2.3:a:apache:httpcomponents_core:*,

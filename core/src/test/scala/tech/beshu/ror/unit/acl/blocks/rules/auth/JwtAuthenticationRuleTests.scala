@@ -16,7 +16,6 @@
  */
 package tech.beshu.ror.unit.acl.blocks.rules.auth
 
-import io.jsonwebtoken.Jwts
 import org.scalamock.scalatest.MockFactory
 import org.scalatest.wordspec.AnyWordSpec
 import tech.beshu.ror.accesscontrol.blocks.BlockContext.GeneralIndexRequestBlockContext
@@ -38,6 +37,7 @@ import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.TestsUtils.*
 import tech.beshu.ror.utils.WithDummyRequestIdSupport
 import tech.beshu.ror.utils.misc.JwtUtils.*
+import tech.beshu.ror.utils.misc.Random
 
 import java.security.Key
 import scala.language.postfixOps
@@ -51,7 +51,7 @@ class JwtAuthenticationRuleTests
   "A JwtAuthenticationRule" should {
     "match" when {
       "user claim name is defined and userId is passed in JWT token claim" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -69,14 +69,14 @@ class JwtAuthenticationRuleTests
         ) { blockContext =>
           assertBlockContext(blockContext)(
             loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims()))
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
           )
         }
       }
     }
     "not match" when {
       "user claim name is defined but userId isn't passed in JWT token claim" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(key, claims = List.empty)
         assertNotMatchRule(
           configuredJwtDef = AuthenticationJwtDef(

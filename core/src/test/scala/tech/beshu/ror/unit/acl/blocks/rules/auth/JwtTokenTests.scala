@@ -17,7 +17,6 @@
 package tech.beshu.ror.unit.acl.blocks.rules.auth
 
 import eu.timepit.refined.types.string.NonEmptyString
-import io.jsonwebtoken.Jwts
 import monix.eval.Task
 import org.scalamock.scalatest.MockFactory
 import org.scalatest.Inside
@@ -167,7 +166,7 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
   s"A $ruleName rule using jwt token" should {
     "match" when {
       "token has valid HS256 signature" in {
-        val secret: Key = Jwts.SIG.HS256.key().build()
+        val secret: Key = Random.generateHmacRandomKey
         val jwt = Jwt(secret, claims = List("userId" := "user", "groups" := List("group1", "group2")))
         assertMatchRule(
           configuredJwtDef = createJwtDef(
@@ -180,7 +179,7 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
           tokenHeader = bearerHeader(jwt)
         ) { blockContext =>
           assertBlockContext(blockContext)(
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
             loggedUser = expectedLoggedUser("user"),
             currentGroup = expectedCurrentGroup,
           )
@@ -200,7 +199,7 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
           tokenHeader = bearerHeader(jwt)
         ) { blockContext =>
           assertBlockContext(blockContext)(
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
             loggedUser = expectedLoggedUser("user"),
             currentGroup = expectedCurrentGroup,
           )
@@ -224,7 +223,32 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
           tokenHeader = bearerHeader(jwt)
         ) { blockContext =>
           assertBlockContext(blockContext)(
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
+            loggedUser = expectedLoggedUser("user"),
+            currentGroup = expectedCurrentGroup,
+          )
+        }
+      }
+      "token has a RS256 signature that ROR does not check and external auth service returns true" in {
+        val (_, secret) = Random.generateRsaRandomKeys
+        val jwt = Jwt(secret, claims = List("userId" := "user", "groups" := List("group1", "group2")))
+        assertMatchRule(
+          configuredJwtDef = createJwtDef(
+            JwtDef.Name("test"),
+            AuthorizationTokenDef(Header.Name.authorization, StrictlyDefined(bearer)),
+            SignatureCheckMethod.NoCheck(
+              authService(
+                rawToken = jwt.stringify(),
+                authenticated = Right(DirectlyLoggedUser(User.Id("user")))
+              )
+            ),
+            domain.Jwt.ClaimName(jsonPathFrom("userId")),
+            GroupsConfig(domain.Jwt.ClaimName(jsonPathFrom("groups")), None),
+          ),
+          tokenHeader = bearerHeader(jwt)
+        ) { blockContext =>
+          assertBlockContext(blockContext)(
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
             loggedUser = expectedLoggedUser("user"),
             currentGroup = expectedCurrentGroup,
           )
@@ -247,7 +271,7 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
           tokenHeader = bearerHeader(validJwt)
         ) { blockContext =>
           assertBlockContext(blockContext)(
-            jwt = Some(domain.Jwt.Payload(validJwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(validJwt.defaultClaims()))),
             loggedUser = expectedLoggedUser("testuser"),
             currentGroup = expectedCurrentGroup,
           )
@@ -265,7 +289,7 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
         checkValidToken()
       }
       "custom authorization header is used" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -284,14 +308,14 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
           tokenHeader = bearerHeader("x-jwt-custom-header", jwt)
         ) { blockContext =>
           assertBlockContext(blockContext)(
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
             loggedUser = expectedLoggedUser("user1"),
             currentGroup = expectedCurrentGroup,
           )
         }
       }
       "custom authorization token prefix is used" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -313,7 +337,7 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
           )
         ) { blockContext =>
           assertBlockContext(blockContext)(
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
             loggedUser = expectedLoggedUser("user1"),
             currentGroup = expectedCurrentGroup,
           )
@@ -322,8 +346,8 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
     }
     "not match" when {
       "token has invalid HS256 signature" in {
-        val key1: Key = Jwts.SIG.HS256.key().build()
-        val key2: Key = Jwts.SIG.HS256.key().build()
+        val key1: Key = Random.generateHmacRandomKey
+        val key2: Key = Random.generateHmacRandomKey
         val jwt2 = Jwt(key2, claims = List("groups" := List("group1", "group2")))
         assertNotMatchRule(
           configuredJwtDef = createJwtDef(
@@ -373,7 +397,7 @@ trait JwtTokenTests[RULE <: Rule, DEF <: JwtDef]
         )
       }
       "token is invalid and cannot be parsed" in {
-        val secret: Key = Jwts.SIG.HS256.key().build()
+        val secret: Key = Random.generateHmacRandomKey
         assertNotMatchRule(
           configuredJwtDef = createJwtDef(
             JwtDef.Name("test"),

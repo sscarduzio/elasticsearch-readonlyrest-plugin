@@ -16,7 +16,6 @@
  */
 package tech.beshu.ror.integration
 
-import io.jsonwebtoken.security.Keys
 import monix.execution.Scheduler.Implicits.global
 import org.scalatest.Inside
 import org.scalatest.matchers.should.Matchers.*
@@ -88,7 +87,7 @@ class RorKbnAuthnAndAuthzYamlLoadedAccessControlTests
       "allow to proceed" when {
         "JWT token is defined" in {
           val jwt = JwtUtils.Jwt(
-            secret = Keys.hmacShaKeyFor(
+            secret = JwtUtils.hmacKey(
               "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
                 .getBytes(UTF_8)
             ),
@@ -103,7 +102,7 @@ class RorKbnAuthnAndAuthzYamlLoadedAccessControlTests
             blockContext.block.name should be(Block.Name("Valid JWT token is present"))
             assertBlockContext(blockContext)(
               loggedUser = Some(DirectlyLoggedUser(User.Id("user"))),
-              jwt = Some(Jwt.Payload(jwt.defaultClaims()))
+              jwt = Some(Jwt.Payload(Jwt.Claims(jwt.defaultClaims())))
             )
           }
         }

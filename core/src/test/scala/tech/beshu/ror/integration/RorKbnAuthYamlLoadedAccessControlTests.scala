@@ -16,7 +16,6 @@
  */
 package tech.beshu.ror.integration
 
-import io.jsonwebtoken.security.Keys
 import monix.execution.Scheduler.Implicits.global
 import org.scalatest.Inside
 import org.scalatest.matchers.should.Matchers.*
@@ -86,7 +85,7 @@ class RorKbnAuthYamlLoadedAccessControlTests extends AnyWordSpec with BaseYamlLo
       "allow to proceed" when {
         "JWT token with some arbitrary group is defined" in {
           val jwt = JwtUtils.Jwt(
-            secret = Keys.hmacShaKeyFor(
+            secret = JwtUtils.hmacKey(
               "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
                 .getBytes(UTF_8)
             ),
@@ -101,14 +100,14 @@ class RorKbnAuthYamlLoadedAccessControlTests extends AnyWordSpec with BaseYamlLo
             blockContext.block.name should be(Block.Name("Valid JWT token is present"))
             assertBlockContext(blockContext)(
               loggedUser = Some(DirectlyLoggedUser(User.Id("user"))),
-              jwt = Some(Jwt.Payload(jwt.defaultClaims())),
+              jwt = Some(Jwt.Payload(Jwt.Claims(jwt.defaultClaims()))),
               currentGroup = Some(GroupId("arbitrary_group_name"))
             )
           }
         }
         "JWT token with some arbitrary group is defined, preferred group is used and matches group in JWT" in {
           val jwt = JwtUtils.Jwt(
-            secret = Keys.hmacShaKeyFor(
+            secret = JwtUtils.hmacKey(
               "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
                 .getBytes(UTF_8)
             ),
@@ -125,14 +124,14 @@ class RorKbnAuthYamlLoadedAccessControlTests extends AnyWordSpec with BaseYamlLo
             blockContext.block.name should be(Block.Name("Valid JWT token is present"))
             assertBlockContext(blockContext)(
               loggedUser = Some(DirectlyLoggedUser(User.Id("user"))),
-              jwt = Some(Jwt.Payload(jwt.defaultClaims())),
+              jwt = Some(Jwt.Payload(Jwt.Claims(jwt.defaultClaims()))),
               currentGroup = Some(GroupId("group_in_jwt_token"))
             )
           }
         }
         "JWT token with non-empty list of groups is defined, preferred group is used" in {
           val jwt = JwtUtils.Jwt(
-            secret = Keys.hmacShaKeyFor(
+            secret = JwtUtils.hmacKey(
               "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
                 .getBytes(UTF_8)
             ),
@@ -157,7 +156,7 @@ class RorKbnAuthYamlLoadedAccessControlTests extends AnyWordSpec with BaseYamlLo
               currentGroup = Some(preferredGroup.id),
               availableGroups = UniqueList.of(preferredGroup),
               indices = Set(requestedIndex("index2")),
-              jwt = Some(Jwt.Payload(jwt.defaultClaims()))
+              jwt = Some(Jwt.Payload(Jwt.Claims(jwt.defaultClaims())))
             )
           }
         }
@@ -165,7 +164,7 @@ class RorKbnAuthYamlLoadedAccessControlTests extends AnyWordSpec with BaseYamlLo
       "not allow to proceed" when {
         "JWT token with empty list of groups is defined" in {
           val jwt = JwtUtils.Jwt(
-            secret = Keys.hmacShaKeyFor(
+            secret = JwtUtils.hmacKey(
               "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
                 .getBytes(UTF_8)
             ),
@@ -183,7 +182,7 @@ class RorKbnAuthYamlLoadedAccessControlTests extends AnyWordSpec with BaseYamlLo
         }
         "JWT token with some arbitrary group is defined, preferred group is used and does not match group in JWT" in {
           val jwt = JwtUtils.Jwt(
-            secret = Keys.hmacShaKeyFor(
+            secret = JwtUtils.hmacKey(
               "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
                 .getBytes(UTF_8)
             ),

@@ -16,6 +16,9 @@
  */
 package tech.beshu.ror.utils.misc
 
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
+
 import java.security.{KeyPairGenerator, PrivateKey, PublicKey, SecureRandom}
 import java.time.Instant
 import java.util.concurrent.ThreadLocalRandom
@@ -28,6 +31,12 @@ object Random {
     keyGen.initialize(2048, random)
     val pair = keyGen.generateKeyPair()
     (pair.getPublic, pair.getPrivate)
+  }
+
+  def generateHmacRandomKey: SecretKey = {
+    val bytes = new Array[Byte](32)
+    new SecureRandom().nextBytes(bytes)
+    new SecretKeySpec(bytes, "HmacSHA256")
   }
 
   def instant(origin: Instant, bound: Instant): Instant =

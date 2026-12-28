@@ -19,7 +19,6 @@ package tech.beshu.ror.accesscontrol.utils
 import cats.Show
 import cats.data.NonEmptyList
 import eu.timepit.refined.types.string.NonEmptyString
-import io.jsonwebtoken.Claims
 import tech.beshu.ror.accesscontrol.domain.*
 import tech.beshu.ror.accesscontrol.domain.GroupIdLike.GroupId
 import tech.beshu.ror.accesscontrol.utils.ClaimsOps.ClaimSearchResult.*
@@ -32,10 +31,11 @@ import scala.jdk.CollectionConverters.*
 import scala.language.implicitConversions
 import scala.util.{Success, Try}
 
-class ClaimsOps(val claims: Claims) extends RequestIdAwareLogging {
+class ClaimsOps(val claims: Jwt.Claims) extends RequestIdAwareLogging {
 
   def headerNameClaim(name: Header.Name): ClaimSearchResult[Header] = {
-    Option(claims.get(name.value.value, classOf[String]))
+    Option(claims.value.get(name.value.value))
+      .collect { case value: String => value }
       .flatMap(NonEmptyString.unapply) match {
       case Some(headerValue) => Found(new Header(name, headerValue))
       case None              => NotFound
@@ -44,7 +44,7 @@ class ClaimsOps(val claims: Claims) extends RequestIdAwareLogging {
 
   def customClaim(claimName: Jwt.ClaimName): ClaimSearchResult[CustomClaimValue] = {
     claimName.name
-      .read[Any](claims)
+      .read[Any](claims.value)
       .map {
         case value: String =>
           Found(CustomClaimValue.SingleValue(value))
@@ -65,7 +65,7 @@ class ClaimsOps(val claims: Claims) extends RequestIdAwareLogging {
 
   def userIdClaim(claimName: Jwt.ClaimName): ClaimSearchResult[User.Id] = {
     claimName.name
-      .read[Any](claims)
+      .read[Any](claims.value)
       .map {
         case value: String =>
           NonEmptyString.from(value) match {
@@ -127,7 +127,7 @@ class ClaimsOps(val claims: Claims) extends RequestIdAwareLogging {
 
   private def readStringLikeOrIterable(claimName: Jwt.ClaimName): Try[ClaimSearchResult[Iterable[Any]]] = {
     claimName.name
-      .read[Any](claims)
+      .read[Any](claims.value)
       .map {
         case value: String =>
           Found(List(value))
@@ -181,7 +181,7 @@ class ClaimsOps(val claims: Claims) extends RequestIdAwareLogging {
 }
 
 object ClaimsOps {
-  implicit def toClaimsOps(claims: Claims): ClaimsOps = new ClaimsOps(claims)
+  implicit def toClaimsOps(claims: Jwt.Claims): ClaimsOps = new ClaimsOps(claims)
 
   sealed trait ClaimSearchResult[+T]
 

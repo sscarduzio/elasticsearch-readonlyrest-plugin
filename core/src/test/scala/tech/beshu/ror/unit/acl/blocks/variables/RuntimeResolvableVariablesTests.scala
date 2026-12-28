@@ -18,7 +18,6 @@ package tech.beshu.ror.unit.acl.blocks.variables
 
 import cats.data.NonEmptyList
 import eu.timepit.refined.types.string.NonEmptyString
-import io.jsonwebtoken.impl.DefaultClaims
 import org.scalamock.scalatest.MockFactory
 import org.scalatest.matchers.should.Matchers.*
 import org.scalatest.wordspec.AnyWordSpec
@@ -336,7 +335,7 @@ class RuntimeResolvableVariablesTests extends AnyWordSpec with MockFactory {
               _.withJwtToken(Jwt.Payload {
                 val claimsMap = new java.util.HashMap[String, AnyRef]()
                 claimsMap.put("tech", Map("beshu" -> Map("mainGroup" -> "group1").asJava).asJava)
-                new DefaultClaims(claimsMap)
+                Jwt.Claims(claimsMap)
               })
             )
           )
@@ -349,7 +348,7 @@ class RuntimeResolvableVariablesTests extends AnyWordSpec with MockFactory {
               _.withJwtToken(Jwt.Payload {
                 val claimsMap = new java.util.HashMap[String, AnyRef]()
                 claimsMap.put("tech", Map("beshu" -> Map("mainGroup" -> "group1").asJava).asJava)
-                new DefaultClaims(claimsMap)
+                Jwt.Claims(claimsMap)
               })
             )
           )
@@ -363,7 +362,7 @@ class RuntimeResolvableVariablesTests extends AnyWordSpec with MockFactory {
                 Jwt.Payload {
                   val claimsMap = new java.util.HashMap[String, AnyRef]()
                   claimsMap.put("tech", Map("beshu" -> Map("groups" -> List("group1", "group2").asJava).asJava).asJava)
-                  new DefaultClaims(claimsMap)
+                  Jwt.Claims(claimsMap)
                 }
               )
             )
@@ -377,7 +376,7 @@ class RuntimeResolvableVariablesTests extends AnyWordSpec with MockFactory {
               _.withJwtToken(Jwt.Payload {
                 val claimsMap = new java.util.HashMap[String, AnyRef]()
                 claimsMap.put("tech", Map("beshu" -> Map("groups" -> List("group1", "group2").asJava).asJava).asJava)
-                new DefaultClaims(claimsMap)
+                Jwt.Claims(claimsMap)
               })
             )
           )
@@ -398,7 +397,7 @@ class RuntimeResolvableVariablesTests extends AnyWordSpec with MockFactory {
                 Jwt.Payload {
                   val claimsMap = new java.util.HashMap[String, AnyRef]()
                   claimsMap.put("tech", Map("beshu" -> Map("groups" -> List("group1", "group2").asJava).asJava).asJava)
-                  new DefaultClaims(claimsMap)
+                  Jwt.Claims(claimsMap)
                 }
               )
             )
