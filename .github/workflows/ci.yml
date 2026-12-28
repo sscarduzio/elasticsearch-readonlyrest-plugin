@@ -153,10 +153,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { fetch-depth: 1, persist-credentials: false }
-      # printTestMatrices reads the PR base commit. A fetch without the token fails on a private
-      # repository, so only this git command gets the token, and no file keeps it. This step runs
-      # before any script of the repo. A failed fetch does not stop it: printTestMatrices fails
-      # with the reason.
+      # Only this fetch gets the token, and no file keeps it: the later steps run PR code. A private
+      # repository refuses a fetch without the token. No repo script runs before this step, so it adds
+      # the safe.directory exception itself. On a failed fetch, printTestMatrices fails the run.
       - name: Fetch the PR base commit
         if: github.event_name == 'pull_request'
         env:
@@ -164,9 +163,10 @@ jobs:
           SERVER_URL: ${{ github.server_url }}
           TOKEN: ${{ github.token }}
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           git -c "http.$SERVER_URL/.extraheader=AUTHORIZATION: basic $AUTH" \
-            fetch --quiet --no-tags --depth=1 origin "$PR_BASE_COMMIT" || true
+            fetch --no-tags --depth=1 origin "$PR_BASE_COMMIT" || true
       - name: Free host disk
         run: ci/free-host-disk.sh
       - name: Derive the ES majors and the test matrices
