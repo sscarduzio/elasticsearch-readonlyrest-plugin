@@ -16,16 +16,17 @@
  */
 package tech.beshu.ror.accesscontrol.utils
 
+import cats.implicits.*
 import com.nimbusds.jose.crypto.{ECDSAVerifier, MACVerifier, RSASSAVerifier}
 import com.nimbusds.jose.util.{Base64URL, JSONObjectUtils}
 import com.nimbusds.jose.{Header, JWEHeader, JWSObject, JWSVerifier}
-import com.nimbusds.jwt.JWTClaimsSet
 import tech.beshu.ror.accesscontrol.domain.Jwt
 import tech.beshu.ror.accesscontrol.utils.JwtParser.ParsingError
 
 import java.security.PublicKey
 import java.security.interfaces.{ECPublicKey, RSAPublicKey}
 import java.time.Instant
+import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
 /**
@@ -106,20 +107,71 @@ object JwtParser {
   private def payloadFrom(payloadJson: Option[java.util.Map[String, AnyRef]]): Either[ParsingError, Jwt.Payload] =
     for {
       json <- payloadJson.toRight(ParsingError("The JWT payload is not a JSON object"))
-      claimsSet <- attempt("Invalid JWT claims")(JWTClaimsSet.parse(json))
-      _ <- validateTimeClaims(claimsSet, Instant.now())
+      _ <- stringClaimNames.traverse(validateStringClaim(json, _))
+      _ <- validateAudienceClaim(json)
+      expiration <- dateClaim(json, "exp")
+      notBefore <- dateClaim(json, "nbf")
+      _ <- dateClaim(json, "iat")
+      _ <- validateTimeClaims(expiration, notBefore, Instant.now())
     } yield Jwt.Payload(Jwt.Claims(json))
 
+  private val stringClaimNames = List("iss", "sub", "jti")
+
+  // A date claim holds seconds since the epoch: a JSON number, a string with an integer, or an ISO-8601 UTC string.
+  private val isoUtcDateTime = """\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z""".r
+
+  private def validateStringClaim(json: java.util.Map[String, AnyRef], name: String): Either[ParsingError, Unit] =
+    presentClaim(json, name) match {
+      case None | Some(_: String) => Right(())
+      case Some(_)                => Left(ParsingError(s"The JWT claim '$name' is not a string"))
+    }
+
+  private def validateAudienceClaim(json: java.util.Map[String, AnyRef]): Either[ParsingError, Unit] =
+    presentClaim(json, "aud") match {
+      case None | Some(_: String)                                                                 => Right(())
+      case Some(values: java.util.Collection[?]) if values.asScala.forall(_.isInstanceOf[String]) => Right(())
+      case Some(_) => Left(ParsingError("The JWT claim 'aud' is not a string or an array of strings"))
+    }
+
+  private def dateClaim(json: java.util.Map[String, AnyRef], name: String): Either[ParsingError, Option[Instant]] =
+    presentClaim(json, name) match {
+      case None        => Right(None)
+      case Some(value) => instantFrom(value).map(Some(_)).toRight(ParsingError(s"The JWT claim '$name' is not a date"))
+    }
+
+  private def instantFrom(value: AnyRef): Option[Instant] = value match {
+    case seconds: java.lang.Number => instantFromEpochSeconds(seconds.longValue())
+    case text: String              =>
+      text.toLongOption match {
+        case Some(seconds)                        => instantFromEpochSeconds(seconds)
+        case None if isoUtcDateTime.matches(text) => Try(Instant.parse(text)).toOption
+        case None                                 => None
+      }
+    case _ => None
+  }
+
+  private def instantFromEpochSeconds(seconds: Long): Option[Instant] = Try(Instant.ofEpochSecond(seconds)).toOption
+
+  // A null value, a blank string, an empty array and an empty object count as an absent claim.
+  private def presentClaim(json: java.util.Map[String, AnyRef], name: String): Option[AnyRef] =
+    Option(json.get(name)).filter {
+      case text: String                    => !text.isBlank
+      case values: java.util.Collection[?] => !values.isEmpty
+      case values: java.util.Map[?, ?]     => !values.isEmpty
+      case _                               => true
+    }
+
   // No clock skew is allowed: a token is valid from its `nbf` time up to and including its `exp` time.
-  private def validateTimeClaims(claimsSet: JWTClaimsSet, now: Instant): Either[ParsingError, Unit] = {
-    val expiration = Option(claimsSet.getExpirationTime).map(_.toInstant).filter(now.isAfter)
-    val notBefore = Option(claimsSet.getNotBeforeTime).map(_.toInstant).filter(now.isBefore)
-    (expiration, notBefore) match {
+  private def validateTimeClaims(
+      expiration: Option[Instant],
+      notBefore: Option[Instant],
+      now: Instant
+  ): Either[ParsingError, Unit] =
+    (expiration.filter(now.isAfter), notBefore.filter(now.isBefore)) match {
       case (Some(exp), _) => Left(ParsingError(s"The JWT expired at ${exp.toString}"))
       case (_, Some(nbf)) => Left(ParsingError(s"The JWT is not valid before ${nbf.toString}"))
       case (None, None)   => Right(())
     }
-  }
 
   private def attempt[A](errorPrefix: String)(action: => A): Either[ParsingError, A] =
     Try(action).toEither.left.map(ex => ParsingError(s"$errorPrefix: ${ex.getClass.getSimpleName} ${ex.getMessage}"))

@@ -104,7 +104,7 @@ class RorKbnAuthSuite
       validKey,
       claims = List(
         "user" := "user",
-        "exp" := "0"
+        "exp" := 0L
       )
     )
     val clusterStateManager = new CatManager(

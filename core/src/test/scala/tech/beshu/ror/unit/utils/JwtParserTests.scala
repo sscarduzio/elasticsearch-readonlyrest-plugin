@@ -21,6 +21,8 @@ import com.nimbusds.jose.crypto.{ECDSASigner, MACSigner, RSAEncrypter, RSASSASig
 import com.nimbusds.jose.jwk.Curve
 import com.nimbusds.jose.util.DeflateUtils
 import com.nimbusds.jwt.{JWTClaimsSet, PlainJWT}
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import org.scalatest.EitherValues
 import org.scalatest.matchers.should.Matchers.*
 import org.scalatest.wordspec.AnyWordSpec
@@ -66,8 +68,13 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
     }
     "reject every token when the key has less than 256 bits" in {
       val weakKey = Array.fill[Byte](16)(1)
-      val token = s"${encode("""{"alg":"HS256"}""")}.${encode("""{"sub":"user1"}""")}.${encode("x")}"
-      JwtParser.hmac(weakKey).parse(token).isLeft should be(true)
+      // MACSigner refuses a weak key, so the JCA signs the token. Only the key check can reject it.
+      val signingInput = s"${encode("""{"alg":"HS256"}""")}.${encode("""{"sub":"user1"}""")}"
+      val mac = Mac.getInstance("HmacSHA256")
+      mac.init(new SecretKeySpec(weakKey, "HmacSHA256"))
+      val token =
+        s"$signingInput.${Base64.getUrlEncoder.withoutPadding().encodeToString(mac.doFinal(signingInput.getBytes(UTF_8)))}"
+      JwtParser.hmac(weakKey).parse(token).left.value.message should include("Invalid HMAC key")
     }
     "reject an unsigned token" in {
       val token = new PlainJWT(userClaims).serialize()
@@ -86,9 +93,60 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
       val token = hmacToken(hmacKey, claims = userClaims(_.notBeforeTime(new Date(System.currentTimeMillis() + 60000))))
       JwtParser.hmac(hmacKey).parse(token).isLeft should be(true)
     }
-    "reject a token with an 'exp' claim that is not a number" in {
-      val token = s"${encode("""{"alg":"none"}""")}.${encode("""{"sub":"user1","exp":"tomorrow"}""")}."
-      JwtParser.withoutSignatureCheck.parse(token).isLeft should be(true)
+    List(
+      """{"exp":4102444800}""",
+      """{"exp":4102444800.5}""",
+      """{"exp":"4102444800"}""",
+      """{"exp":"+4102444800"}""",
+      """{"exp":"2099-01-01T00:00:00Z"}""",
+      """{"exp":"2099-01-01T00:00:00.123Z"}""",
+      """{"nbf":"1000"}""",
+      """{"nbf":"2000-01-01T00:00:00Z"}""",
+      """{"iat":"2025-01-01T00:00:00Z"}""",
+      """{"iat":-1}""",
+      """{"exp":null}""",
+      """{"exp":""}""",
+      """{"exp":" "}""",
+      """{"exp":[]}""",
+      """{"exp":{}}""",
+      """{"sub":"user1"}""",
+      """{"sub":""}""",
+      """{"sub":{}}""",
+      """{"iss":"issuer","jti":"id"}""",
+      """{"aud":"audience"}""",
+      """{"aud":["audience1","audience2"]}""",
+      """{"aud":[]}"""
+    ).foreach { claims =>
+      s"read the claims of a token with the claims $claims" in {
+        JwtParser.hmac(hmacKey).parse(hmacToken(hmacKey, claims)).isRight should be(true)
+      }
+    }
+    List(
+      """{"exp":"1000"}""",
+      """{"exp":"2000-01-01T00:00:00Z"}""",
+      """{"nbf":"4102444800"}""",
+      """{"nbf":"2099-01-01T00:00:00Z"}""",
+      """{"exp":"tomorrow"}""",
+      """{"exp":"2099-01-01T00:00:00+02:00"}""",
+      """{"exp":"2099-01-01T00:00:00"}""",
+      """{"exp":"2099-01-01"}""",
+      """{"exp":" 4102444800"}""",
+      """{"exp":"1e10"}""",
+      """{"exp":"9223372036854775807"}""",
+      """{"exp":true}""",
+      """{"exp":[4102444800]}""",
+      """{"iat":"garbage"}""",
+      """{"sub":123}""",
+      """{"sub":["user1"]}""",
+      """{"iss":true}""",
+      """{"jti":5}""",
+      """{"aud":123}""",
+      """{"aud":["audience",1]}""",
+      """{"aud":[null]}"""
+    ).foreach { claims =>
+      s"reject a token with the claims $claims" in {
+        JwtParser.hmac(hmacKey).parse(hmacToken(hmacKey, claims)).isLeft should be(true)
+      }
     }
     "reject a token with a compressed payload" in {
       val header = new JWSHeader.Builder(JWSAlgorithm.HS256).customParam("zip", "DEF").build()
@@ -233,6 +291,12 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
 
   private def ecToken(keyPair: KeyPair, curve: Curve, algorithm: JWSAlgorithm): String =
     signedToken(new ECDSASigner(keyPair.getPrivate, curve), algorithm, userClaims)
+
+  private def hmacToken(key: Array[Byte], claimsJson: String): String = {
+    val jws = new JWSObject(new JWSHeader(JWSAlgorithm.HS256), new Payload(claimsJson))
+    jws.sign(new MACSigner(key))
+    jws.serialize()
+  }
 
   private def signedToken(signer: JWSSigner, algorithm: JWSAlgorithm, claims: JWTClaimsSet): String = {
     val jws = new JWSObject(new JWSHeader(algorithm), new Payload(claims.toJSONObject))
