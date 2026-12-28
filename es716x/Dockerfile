@@ -24,8 +24,8 @@ RUN go mod init gosu-build \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
        go build -trimpath -ldflags '-d -w' -o /usr/local/bin/gosu github.com/tianon/gosu
 
-# Amazon Corretto JDKs that carry the JDK-8287073 fix, pulled digest-pinned from the official images (same
-# integrity model as the gosu image above: registry-verified content, no download/verify step of our own).
+# Amazon Corretto JDKs that carry the JDK-8287073 fix, pulled from the official images (pinned by digest, so
+# the registry verifies the content).
 # Both digests are multi-arch manifest lists (linux/amd64 + linux/arm64), so buildx resolves each to the
 # target platform's JDK -- important because the binaries are only copied here, never run at build time.
 # patch-es-jdk.sh copies the matching one over the buggy JDK some ES releases bundle -- Corretto 17.0.5 for
