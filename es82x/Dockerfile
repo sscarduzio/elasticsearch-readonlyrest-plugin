@@ -1,14 +1,8 @@
 ARG ES_VERSION
 ARG ROR_VERSION
 
-# gosu is pulled from the upstream, maintainer-authoritative image (tianon == the gosu author; this is a
-# Docker official-images build, multi-arch, binary at /usr/local/bin/gosu). This replaces re-running the
-# alpine + GPG download/verify on every per-version build, with no base image of our own to build/push.
-# Pinned by digest for integrity/reproducibility (1.20 multi-arch index).
-FROM tianon/gosu:1.20@sha256:e2bba3ccdb5e9fe330a875caf827d0897c682a489b5d3cfea2b64cb55d10d2ad AS gosu
-
-# Amazon Corretto JDKs that carry the JDK-8287073 fix, pulled digest-pinned from the official images (same
-# integrity model as the gosu image above: registry-verified content, no download/verify step of our own).
+# Amazon Corretto JDKs that carry the JDK-8287073 fix, pulled digest-pinned from the official images
+# (registry-verified content, no download/verify step of our own).
 # Both digests are multi-arch manifest lists (linux/amd64 + linux/arm64), so buildx resolves each to the
 # target platform's JDK -- important because the binaries are only copied here, never run at build time.
 # patch-es-jdk.sh copies the matching one over the buggy JDK some ES releases bundle -- Corretto 17.0.5 for
@@ -18,7 +12,6 @@ FROM amazoncorretto:17.0.5@sha256:36f270b78d8313365e3ee4be42658587b852cacb0be74e
 FROM amazoncorretto:19.0.0@sha256:36327e5dc4ac77d42a0e1a35b19a19cda78165ea25c8bd135ff69cf66b5fee83 AS corretto19
 
 FROM docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION}
-COPY --from=gosu /usr/local/bin/gosu /usr/local/bin/gosu
 
 ARG ES_VERSION
 ARG ROR_VERSION
@@ -27,10 +20,6 @@ ENV KIBANA_USER_PASS=kibana
 ENV ADMIN_USER_PASS=admin
 
 USER root
-
-RUN chmod +x /usr/local/bin/gosu \
-    && gosu --version \
-    && gosu nobody true
 
 # JDK-8287073 workaround: some ES 7.15.1-7.17.6 / 8.0-8.4 releases bundle a JDK (17.0.0-17.0.4 or 18) that
 # NPEs at JVM start on cgroup v2 hosts, so ES never boots. patch-es-jdk.sh self-gates on $ES_VERSION and, for

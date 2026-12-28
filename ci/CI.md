@@ -703,7 +703,7 @@ mirror most, because a 429 hits their base-image pulls. A mirror rewrites pulls 
 `e2e_tests` keeps the mirror as well, although it pulls the ROR ES and ROR KBN images that two other
 runs pushed a moment before, where a cached answer can be stale. The e2e repo settles that image by
 image: it names the images it takes from the cache, and the ROR images are not among them, so those
-two pulls go to Docker Hub. The job gains the rest: the digest-pinned gosu and corretto pulls of the
+two pulls go to Docker Hub. The job gains the rest: the digest-pinned corretto pulls of the
 ES image build, and every image the e2e stack takes from the cache.
 
 Two more things stay off the mirror by themselves, and both must remain so:

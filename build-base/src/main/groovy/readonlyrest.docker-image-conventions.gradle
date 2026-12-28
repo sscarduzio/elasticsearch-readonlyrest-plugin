@@ -201,9 +201,7 @@ tasks.register('prepareDockerBuildContext', Copy) {
     outputs.upToDateWhen { false }
 
     from layout.projectDirectory.file("Dockerfile")
-    from(rootProject.files("docker-image")) {
-        exclude 'gosu/**'
-    }
+    from(rootProject.files("docker-image"))
 
     into layout.buildDirectory.dir("docker-image")
 }

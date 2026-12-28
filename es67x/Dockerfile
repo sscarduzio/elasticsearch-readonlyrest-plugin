@@ -1,26 +1,13 @@
 ARG ES_VERSION
 ARG ROR_VERSION
 
-# gosu is pulled from the upstream, maintainer-authoritative image (tianon == the gosu author; this is a
-# Docker official-images build, multi-arch, binary at /usr/local/bin/gosu). This replaces re-running the
-# alpine + GPG download/verify on every per-version build, with no base image of our own to build/push.
-# Pinned by digest for integrity/reproducibility (1.20 multi-arch index).
-FROM tianon/gosu:1.20@sha256:e2bba3ccdb5e9fe330a875caf827d0897c682a489b5d3cfea2b64cb55d10d2ad AS gosu
-
 FROM docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION}
-COPY --from=gosu /usr/local/bin/gosu /usr/local/bin/gosu
 
 ARG ES_VERSION
 ARG ROR_VERSION
 
 ENV KIBANA_USER_PASS=kibana
 ENV ADMIN_USER_PASS=admin
-
-USER root
-
-RUN chmod +x /usr/local/bin/gosu \
-    && gosu --version \
-    && gosu nobody true
 
 USER elasticsearch
 
