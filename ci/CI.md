@@ -522,10 +522,11 @@ Branch resolution — this repo passes its branch names, and each other repo pic
 them. The e2e repo gets the branch of this PR and its base branch. The ROR KBN repo gets the branch
 of this PR. The base branch is the branch that the merge commit under test is built on.
 
-Module selection follows the [test matrix policy](#test-matrix-policy). Job names are built from
-the module, not the ES version, so branch-protection checks survive a version bump. The same
-`<leg>_<module>` shape is used by all three test legs: `it_linux_es94x`, `it_win_es94x`,
-`e2e_es94x`.
+Module selection follows the [test matrix policy](#test-matrix-policy). The job name of a module
+row holds the module, not the ES version, so branch-protection checks survive a version bump. All
+three test legs use the same `<leg>_<module>` shape: `it_linux_es94x`, `it_win_es94x`,
+`e2e_es94x`. The row of an ES version that a PR adds takes its name from the version
+(`e2e_8.9.2`). Branch protection does not require it.
 
 On failure the in-place mode uploads the Cypress videos and screenshots to the E2E_REPORTS store
 (`upload_e2e_artifacts`, `ci/upload-cypress-artifacts-to-s3.sh`), under
