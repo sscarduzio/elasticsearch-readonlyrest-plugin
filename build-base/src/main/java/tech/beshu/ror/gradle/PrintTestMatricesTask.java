@@ -128,7 +128,8 @@ public class PrintTestMatricesTask extends DefaultTask {
 
   /**
    * The ES versions that HEAD adds since the base, each with its module. A version is left out when
-   * the e2e matrix cannot test its major, or when a module of {@code e2e_full} already tests it.
+   * the e2e matrix cannot test its major, when its module is not tested ({@link
+   * TestMatrixPolicy#isTested}), or when a module of {@code e2e_full} already tests it.
    */
   static List<ModuleVersion> e2eChangedVersions(
       Project rootProject, Map<String, List<String>> baseVersions) {
@@ -138,6 +139,7 @@ public class PrintTestMatricesTask extends DefaultTask {
         .filter(
             changed ->
                 !NO_WINDOWS_OR_E2E.contains(EsModuleFinder.majorVersionOf(changed.esVersion())))
+        .filter(changed -> TestMatrixPolicy.isTested(changed.esModule()))
         .filter(
             changed -> {
               List<String> moduleVersions = headVersions.get(changed.esModule());

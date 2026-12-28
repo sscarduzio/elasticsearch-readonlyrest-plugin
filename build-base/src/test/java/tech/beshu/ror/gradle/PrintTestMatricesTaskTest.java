@@ -149,6 +149,19 @@ class PrintTestMatricesTaskTest {
         PrintTestMatricesTask.e2eChangedVersions(root, base));
   }
 
+  // TestMatrixPolicy runs no test on es714x, to save runner minutes.
+  @Test
+  void aVersionOfAnUntestedModuleGetsNoRow() {
+    Map<String, List<String>> base =
+        Map.of("es99x", List.of("9.9.0"), "es714x", List.of("7.14.0"), "es717x", List.of("7.17.0"));
+    Project root = ProjectBuilder.builder().build();
+    addModule(root, "es99x", "9.9.0");
+    addModule(root, "es717x", "7.17.0");
+    addModule(root, "es714x", "7.14.0, 7.14.3");
+
+    assertEquals(List.of(), PrintTestMatricesTask.e2eChangedVersions(root, base));
+  }
+
   @Test
   void anEs6VersionGetsNoRow() {
     Map<String, List<String>> base = Map.of("es99x", List.of("9.9.0"), "es61x", List.of("6.1.0"));

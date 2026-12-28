@@ -379,7 +379,8 @@ full Linux or Windows matrix. To release without tests, dispatch `release.yml`.
 
 An ES version that a PR adds is one that a module's `supportedEsVersions` lists, and that the same
 module did not list at the PR base commit: a new version, or one that moved from another module. It
-gets no row when the newest module of its major already tests it, or when its major is ES 6.
+gets no row when the newest module of its major already tests it, when its major is ES 6, or when
+its module is in `UNTESTED_MODULES`.
 `printTestMatrices` reads the base with git, and `discover` fetches that commit for it. When the
 clone does not have the commit, the task fails: a run without these rows would pass without a test
 of the new versions. A re-run fetches the base again. A fetch without the token fails on a private
