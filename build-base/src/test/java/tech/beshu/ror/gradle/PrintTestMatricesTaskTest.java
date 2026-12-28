@@ -137,6 +137,18 @@ class PrintTestMatricesTaskTest {
     assertEquals(List.of(), PrintTestMatricesTask.e2eChangedVersions(root, base));
   }
 
+  // e2e_full tests only the newest version of es99x, so an older added version needs its own leg.
+  @Test
+  void aVersionThatAnE2eModuleDoesNotTestGetsARow() {
+    Map<String, List<String>> base = Map.of("es99x", List.of("9.9.0"));
+    Project root = ProjectBuilder.builder().build();
+    addModule(root, "es99x", "9.9.0, 9.9.1, 9.9.2");
+
+    assertEquals(
+        List.of(new ModuleVersion("es99x", "9.9.1")),
+        PrintTestMatricesTask.e2eChangedVersions(root, base));
+  }
+
   @Test
   void anEs6VersionGetsNoRow() {
     Map<String, List<String>> base = Map.of("es99x", List.of("9.9.0"), "es61x", List.of("6.1.0"));
