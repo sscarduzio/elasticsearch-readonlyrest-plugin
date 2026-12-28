@@ -123,9 +123,21 @@ object JwtParser {
       notBefore <- dateClaim(json, "nbf")
       _ <- dateClaim(json, "iat")
       _ <- validateTimeClaims(expiration, notBefore, Instant.now())
-    } yield Jwt.Payload(Jwt.Claims(json))
+    } yield Jwt.Payload(Jwt.Claims(withAudienceAsList(json)))
 
   private val stringClaimNames = List("iss", "sub", "jti")
+
+  // `aud` is always a list of unique strings, also when the token holds one string. So `user_claim: aud` never
+  // selects an identity, and `@{jwt:aud}` is always a collection.
+  private def withAudienceAsList(json: java.util.Map[String, AnyRef]): java.util.Map[String, AnyRef] = {
+    val claims = new java.util.LinkedHashMap[String, AnyRef](json)
+    presentClaim(json, "aud") match {
+      case Some(audience: String)                   => claims.put("aud", java.util.List.of(audience))
+      case Some(audiences: java.util.Collection[?]) => claims.put("aud", audiences.asScala.toList.distinct.asJava)
+      case _                                        => claims.remove("aud")
+    }
+    claims
+  }
 
   // A date claim holds seconds since the epoch: a JSON number, a string with an integer, or an ISO-8601 UTC string.
   private val isoUtcDateTime = """\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z""".r

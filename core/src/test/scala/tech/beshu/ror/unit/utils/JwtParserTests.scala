@@ -21,12 +21,16 @@ import com.nimbusds.jose.crypto.{ECDSASigner, MACSigner, RSAEncrypter, RSASSASig
 import com.nimbusds.jose.jwk.Curve
 import com.nimbusds.jose.util.DeflateUtils
 import com.nimbusds.jwt.{JWTClaimsSet, PlainJWT}
+import eu.timepit.refined.types.string.NonEmptyString
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import org.scalatest.EitherValues
 import org.scalatest.matchers.should.Matchers.*
 import org.scalatest.wordspec.AnyWordSpec
+import tech.beshu.ror.accesscontrol.domain.{Jwt, User}
+import tech.beshu.ror.accesscontrol.utils.ClaimsOps.{ClaimSearchResult, toClaimsOps}
 import tech.beshu.ror.accesscontrol.utils.JwtParser
+import tech.beshu.ror.utils.json.JsonPath
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.interfaces.RSAPublicKey
@@ -271,7 +275,22 @@ class JwtParserTests extends AnyWordSpec with EitherValues {
       claims.get("numbers") should be(List(1L, 5000000000L).asJava)
       claims.get("strings") should be(List("a", "b").asJava)
       claims.get("object") should be(Map("key" -> "value").asJava)
-      claims.get("aud") should be("audience")
+      claims.get("aud") should be(List("audience").asJava)
+    }
+    "return the audience as a list of unique strings" in {
+      def audienceOf(claims: String) =
+        JwtParser.hmac(hmacKey).parse(hmacToken(hmacKey, claims)).value.claims.value.get("aud")
+      audienceOf("""{"aud":"audience"}""") should be(List("audience").asJava)
+      audienceOf("""{"aud":["audience2","audience1","audience2"]}""") should be(List("audience2", "audience1").asJava)
+      audienceOf("""{"aud":[]}""") should be(null)
+      audienceOf("""{"aud":""}""") should be(null)
+    }
+    "not select the audience as the user, but select its first item" in {
+      val claims = JwtParser.hmac(hmacKey).parse(hmacToken(hmacKey, """{"aud":"audience"}""")).value.claims
+      claims.userIdClaim(Jwt.ClaimName(JsonPath("aud").get)) should be(ClaimSearchResult.NotFound)
+      claims.userIdClaim(Jwt.ClaimName(JsonPath("aud[0]").get)) should be(
+        ClaimSearchResult.Found(User.Id(NonEmptyString.unsafeFrom("audience")))
+      )
     }
   }
 
