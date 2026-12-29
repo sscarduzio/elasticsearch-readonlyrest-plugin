@@ -1,14 +1,31 @@
 ARG ES_VERSION
 ARG ROR_VERSION
 
-# gosu is pulled from the upstream, maintainer-authoritative image (tianon == the gosu author; this is a
-# Docker official-images build, multi-arch, binary at /usr/local/bin/gosu). This replaces re-running the
-# alpine + GPG download/verify on every per-version build, with no base image of our own to build/push.
-# Pinned by digest for integrity/reproducibility (1.20 multi-arch index).
-FROM tianon/gosu:1.20@sha256:e2bba3ccdb5e9fe330a875caf827d0897c682a489b5d3cfea2b64cb55d10d2ad AS gosu
+# gosu 1.20, built from source with a current Go. Scanners report the CVEs of the Go standard library that
+# built a binary, so the tianon/gosu binary (Go 1.24.6) gets reported. To clear the reports, bump the
+# golang image. The stage runs on the build platform and cross-compiles, so the arm64 leg needs no QEMU.
+# The Go module proxy downloads gosu at the commit of the 1.20 tag, and the Go checksum database
+# verifies it. golang.org/x/sys is bumped past the version that gosu 1.20 pins (v0.1.0, CVE-2026-39824).
+FROM --platform=$BUILDPLATFORM library/golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS gosu
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /build
+# GOPROXY without ",direct": the build reads only the Go module proxy, never GitHub. A retry covers a
+# short proxy failure.
+# -ldflags '-d -w' are the linker flags of the upstream gosu build.
+RUN go mod init gosu-build \
+    && for attempt in 1 2 3 4 5; do \
+         GOPROXY=https://proxy.golang.org \
+           go get github.com/tianon/gosu@29b939aa5bd4dc588af765b8248f6e39150d2565 golang.org/x/sys@v0.44.0 \
+           && break; \
+         [ "$attempt" -eq 5 ] && exit 1; \
+         echo "go get failed (attempt $attempt), retrying in $((attempt * 10))s"; sleep $((attempt * 10)); \
+       done \
+    && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+       go build -trimpath -ldflags '-d -w' -o /usr/local/bin/gosu github.com/tianon/gosu
 
-# Amazon Corretto JDKs that carry the JDK-8287073 fix, pulled digest-pinned from the official images (same
-# integrity model as the gosu image above: registry-verified content, no download/verify step of our own).
+# Amazon Corretto JDKs that carry the JDK-8287073 fix, pulled from the official images (pinned by digest, so
+# the registry verifies the content).
 # Both digests are multi-arch manifest lists (linux/amd64 + linux/arm64), so buildx resolves each to the
 # target platform's JDK -- important because the binaries are only copied here, never run at build time.
 # patch-es-jdk.sh copies the matching one over the buggy JDK some ES releases bundle -- Corretto 17.0.5 for
