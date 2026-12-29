@@ -16,8 +16,9 @@
  */
 package tech.beshu.ror.benchmarks.rules
 
-import io.jsonwebtoken.{JwtBuilder, Jwts}
-import io.jsonwebtoken.security.Keys
+import com.nimbusds.jose.crypto.{MACSigner, RSASSASigner}
+import com.nimbusds.jose.{JWSAlgorithm, JWSHeader, JWSSigner}
+import com.nimbusds.jwt.{JWTClaimsSet, SignedJWT}
 import monix.execution.Scheduler.Implicits.global
 import org.openjdk.jmh.annotations.*
 import org.openjdk.jmh.infra.Blackhole
@@ -62,8 +63,8 @@ class JwtVerificationBenchmark {
 
     hmacRule = createJwtRule(SignatureCheckMethod.Hmac(hmacRawKey))
     rsaRule = createJwtRule(SignatureCheckMethod.Rsa(rsaKeyPair.getPublic))
-    hmacContext = createBlockContext(createSignedToken(_.signWith(Keys.hmacShaKeyFor(hmacRawKey))))
-    rsaContext = createBlockContext(createSignedToken(_.signWith(rsaKeyPair.getPrivate)))
+    hmacContext = createBlockContext(createSignedToken(new MACSigner(hmacRawKey), JWSAlgorithm.HS256))
+    rsaContext = createBlockContext(createSignedToken(new RSASSASigner(rsaKeyPair.getPrivate), JWSAlgorithm.RS256))
 
     assertRulePermitted(hmacRule.check(hmacContext).runSyncUnsafe())
     assertRulePermitted(rsaRule.check(rsaContext).runSyncUnsafe())
@@ -88,8 +89,12 @@ class JwtVerificationBenchmark {
       CaseSensitivity.Enabled
     )
 
-  private def createSignedToken(sign: JwtBuilder => JwtBuilder): String =
-    sign(Jwts.builder().subject("user1").claim("groups", "g1,g2")).compact()
+  private def createSignedToken(signer: JWSSigner, algorithm: JWSAlgorithm): String = {
+    val claims = new JWTClaimsSet.Builder().subject("user1").claim("groups", "g1,g2").build()
+    val jwt = new SignedJWT(new JWSHeader(algorithm), claims)
+    jwt.sign(signer)
+    jwt.serialize()
+  }
 
   private def createBlockContext(token: String): GeneralNonIndexRequestBlockContext = {
     val headers = UniqueList.from(

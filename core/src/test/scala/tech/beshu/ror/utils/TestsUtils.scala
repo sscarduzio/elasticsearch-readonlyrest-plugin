@@ -20,7 +20,6 @@ import better.files.File
 import cats.data.{EitherT, NonEmptyList}
 import eu.timepit.refined.types.string.NonEmptyString
 import io.circe.{Decoder, Json, parser}
-import io.jsonwebtoken.JwtBuilder
 import io.lemonlabs.uri.Url
 import monix.eval.Task
 import monix.execution.Scheduler
@@ -119,11 +118,6 @@ object TestsUtils {
   def bearerHeader(headerName: NonEmptyString, jwt: JwtUtils.Jwt): Header = new Header(
     Header.Name(headerName),
     NonEmptyString.unsafeFrom(s"Bearer ${jwt.stringify()}")
-  )
-
-  def bearerHeader(jwt: JwtBuilder): Header = new Header(
-    Header.Name.authorization,
-    NonEmptyString.unsafeFrom(s"Bearer ${jwt.compact}")
   )
 
   def impersonationHeader(username: NonEmptyString): Header =

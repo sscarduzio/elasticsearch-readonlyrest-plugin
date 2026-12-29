@@ -20,16 +20,15 @@ import cats.data.EitherT
 import monix.eval.Task
 import tech.beshu.ror.accesscontrol.blocks.Decision.Denied.Cause
 import tech.beshu.ror.accesscontrol.blocks.Decision.{Denied, Permitted}
-import tech.beshu.ror.accesscontrol.blocks.definitions.JwtDef.SignatureCheckMethod.{Ec, Hmac, NoCheck, Rsa}
+import tech.beshu.ror.accesscontrol.blocks.definitions.JwtDef.SignatureCheckMethod.NoCheck
 import tech.beshu.ror.accesscontrol.blocks.definitions.{ExternalAuthenticationService, JwtDef}
 import tech.beshu.ror.accesscontrol.blocks.{BlockContext, Decision}
 import tech.beshu.ror.accesscontrol.domain.*
 import tech.beshu.ror.accesscontrol.request.RequestContext.AuthorizationTokenRetrievingError
+import tech.beshu.ror.accesscontrol.utils.JwtParser
 import tech.beshu.ror.implicits.*
 import tech.beshu.ror.utils.RefinedUtils.nes
 import tech.beshu.ror.utils.RequestIdAwareLogging
-
-import scala.util.Try
 
 trait BaseJwtRule extends RequestIdAwareLogging {
 
@@ -108,30 +107,16 @@ trait BaseJwtRule extends RequestIdAwareLogging {
   private def claimsFrom[JWT_DEF <: JwtDef](token: Jwt.Token, jwt: JWT_DEF, failedJwtCauseCreator: String => Cause)(
       implicit requestId: RequestId
   ) = {
-    val parser = jwt.parser
-
-    def causeFrom(ex: Throwable): Cause = {
-      logBadToken(ex, token)
-      failedJwtCauseCreator(s"Invalid JWT token")
-    }
-
-    jwt.checkMethod match {
-      case NoCheck(_) =>
-        token.value.value.split("\\.").toList match {
-          case fst :: snd :: _ =>
-            Try(parser.parseUnsecuredClaims(s"$fst.$snd.").getPayload).toEither
-              .fold(ex => Left(causeFrom(ex)), claims => Right(Jwt.Payload(claims)))
-          case _ =>
-            Left(failedJwtCauseCreator("Malformed JWT token structure"))
-        }
-      case Hmac(_) | Rsa(_) | Ec(_) =>
-        Try(parser.parseSignedClaims(token.value.value).getPayload).toEither
-          .map(Jwt.Payload.apply)
-          .fold(ex => Left(causeFrom(ex)), Right(_))
-    }
+    jwt.parser
+      .parse(token.value.value)
+      .left
+      .map { error =>
+        logBadToken(error, token)
+        failedJwtCauseCreator(s"Invalid JWT token")
+      }
   }
 
-  private def logBadToken(ex: Throwable, token: Jwt.Token)(
+  private def logBadToken(error: JwtParser.ParsingError, token: Jwt.Token)(
       implicit requestId: RequestId
   ): Unit = {
     val tokenParts = token.show.split("\\.")
@@ -142,7 +127,7 @@ trait BaseJwtRule extends RequestIdAwareLogging {
       token.show
     }
     logger.debug(
-      s"JWT token '${printableToken.show}' parsing error: ${ex.getClass.getSimpleName.show} ${ex.getMessage.show}"
+      s"JWT token '${printableToken.show}' parsing error: ${error.message.show}"
     )
   }
 

@@ -16,7 +16,6 @@
  */
 package tech.beshu.ror.unit.acl.blocks.rules.auth
 
-import io.jsonwebtoken.Jwts
 import org.scalatest.wordspec.AnyWordSpec
 import tech.beshu.ror.accesscontrol.blocks.BlockContext.GeneralIndexRequestBlockContext
 import tech.beshu.ror.accesscontrol.blocks.Decision.Denied.Cause
@@ -49,7 +48,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
   "A RorKbnAuthRule" should {
     "match" when {
       "token has valid HS256 signature" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -67,7 +66,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
         ) { blockContext =>
           assertBlockContext(blockContext)(
             loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
             currentGroup = Some(GroupId("group2")),
             availableGroups = UniqueList.of(group("group2")),
           )
@@ -92,14 +91,14 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
         ) { blockContext =>
           assertBlockContext(blockContext)(
             loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
             currentGroup = Some(GroupId("group2")),
             availableGroups = UniqueList.of(group("group2")),
           )
         }
       }
       "rule groups are defined and intersection between those groups and Ror Kbn ones is not empty (no preferred group)" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -123,12 +122,12 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
             loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
             currentGroup = Some(GroupId("group2")),
             availableGroups = UniqueList.of(group("group2")),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims()))
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
           )
         }
       }
       "rule groups are defined and intersection between those groups and Ror Kbn ones is not empty (with preferred group)" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -153,13 +152,13 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
             loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
             currentGroup = Some(GroupId("group2")),
             availableGroups = UniqueList.of(group("group2")),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims()))
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
           )
         }
       }
       "groups OR logic is used" when {
         "at least one allowed group matches the JWT groups (1)" in {
-          val key: Key = Jwts.SIG.HS256.key().build()
+          val key: Key = Random.generateHmacRandomKey
           val jwt = Jwt(
             key,
             claims = List(
@@ -183,12 +182,12 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
               loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
               currentGroup = Some(GroupId("group2")),
               availableGroups = UniqueList.of(group("group2")),
-              jwt = Some(domain.Jwt.Payload(jwt.defaultClaims()))
+              jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
             )
           }
         }
         "at least one allowed group matches the JWT groups (2)" in {
-          val key: Key = Jwts.SIG.HS256.key().build()
+          val key: Key = Random.generateHmacRandomKey
           val jwt = Jwt(
             key,
             claims = List(
@@ -212,14 +211,14 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
               loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
               currentGroup = Some(GroupId("group2")),
               availableGroups = UniqueList.of(group("group2")),
-              jwt = Some(domain.Jwt.Payload(jwt.defaultClaims()))
+              jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
             )
           }
         }
       }
       "groups AND logic is used" when {
         "all allowed groups match the JWT groups (1)" in {
-          val key: Key = Jwts.SIG.HS256.key().build()
+          val key: Key = Random.generateHmacRandomKey
           val jwt = Jwt(
             key,
             claims = List(
@@ -243,12 +242,12 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
               loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
               currentGroup = Some(GroupId("group3")),
               availableGroups = UniqueList.of(group("group3"), group("group2")),
-              jwt = Some(domain.Jwt.Payload(jwt.defaultClaims()))
+              jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
             )
           }
         }
         "all allowed groups match the JWT groups (2)" in {
-          val key: Key = Jwts.SIG.HS256.key().build()
+          val key: Key = Random.generateHmacRandomKey
           val jwt = Jwt(
             key,
             claims = List(
@@ -272,7 +271,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
               loggedUser = Some(DirectlyLoggedUser(User.Id("user1"))),
               currentGroup = Some(GroupId("group3")),
               availableGroups = UniqueList.of(group("group3"), group("group2")),
-              jwt = Some(domain.Jwt.Payload(jwt.defaultClaims()))
+              jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
             )
           }
         }
@@ -280,8 +279,8 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
     }
     "not match" when {
       "token has invalid HS256 signature" in {
-        val key1: Key = Jwts.SIG.HS256.key().build()
-        val key2: Key = Jwts.SIG.HS256.key().build()
+        val key1: Key = Random.generateHmacRandomKey
+        val key2: Key = Random.generateHmacRandomKey
         val jwt2 = Jwt(
           key2,
           claims = List(
@@ -320,7 +319,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
         )
       }
       "userId isn't passed in JWT token claim" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -339,7 +338,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
         )
       }
       "groups aren't passed in JWT token claim while some groups are defined in settings" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -362,7 +361,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
         )
       }
       "rule groups are defined with 'or' logic and intersection between those groups and ROR Kbn ones is empty" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -385,7 +384,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
         )
       }
       "rule groups are defined with 'and' logic and intersection between those groups and ROR Kbn ones is empty" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -408,7 +407,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
         )
       }
       "preferred group is not on the groups list from JWT" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -428,7 +427,7 @@ class RorKbnAuthRuleTests extends AnyWordSpec with BlockContextAssertion {
         )
       }
       "preferred group is not on the permitted groups list" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(

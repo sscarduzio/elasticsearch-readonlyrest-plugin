@@ -282,7 +282,7 @@ class VariableResolvingYamlLoadedAccessControlTests
             blockContext.blockMetadata should be(
               BlockMetadata.empty
                 .withLoggedUser(DirectlyLoggedUser(User.Id("user3")))
-                .withJwtToken(domain.Jwt.Payload(jwt.defaultClaims()))
+                .withJwtToken(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
                 .withCurrentGroupId(GroupId("j1"))
                 .withAvailableGroups(UniqueList.of(group("j1"), group("j2")))
             )
@@ -318,7 +318,7 @@ class VariableResolvingYamlLoadedAccessControlTests
               BlockMetadata
                 .from(request)
                 .withLoggedUser(DirectlyLoggedUser(User.Id("user4")))
-                .withJwtToken(domain.Jwt.Payload(jwt.defaultClaims()))
+                .withJwtToken(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
                 .withCurrentGroupId(GroupId("j0,j3"))
                 .withAvailableGroups(UniqueList.of(group("j0,j3")))
             )
@@ -355,7 +355,7 @@ class VariableResolvingYamlLoadedAccessControlTests
               BlockMetadata
                 .from(request)
                 .withLoggedUser(DirectlyLoggedUser(User.Id("user5")))
-                .withJwtToken(domain.Jwt.Payload(jwt.defaultClaims()))
+                .withJwtToken(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
                 .withCurrentGroupId(GroupId("j0,j3"))
                 .withAvailableGroups(UniqueList.of(group("j0,j3")))
             )
@@ -428,7 +428,7 @@ class VariableResolvingYamlLoadedAccessControlTests
                     )
                   )
                 )
-                .withJwtToken(domain.Jwt.Payload(jwt.defaultClaims()))
+                .withJwtToken(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
             )
             blockContext.responseHeaders should be(Set.empty)
           }
@@ -464,7 +464,7 @@ class VariableResolvingYamlLoadedAccessControlTests
                     )
                   )
                 )
-                .withJwtToken(domain.Jwt.Payload(jwt.defaultClaims()))
+                .withJwtToken(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims())))
                 .withCurrentGroupId(GroupId("j0,j3"))
                 .withAvailableGroups(UniqueList.of(group("j0,j3")))
             )

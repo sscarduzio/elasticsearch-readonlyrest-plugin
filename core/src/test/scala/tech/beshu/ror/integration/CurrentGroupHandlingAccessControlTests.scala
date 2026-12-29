@@ -16,7 +16,6 @@
  */
 package tech.beshu.ror.integration
 
-import io.jsonwebtoken.security.Keys
 import monix.execution.Scheduler.Implicits.global
 import org.scalatest.Inside
 import org.scalatest.matchers.should.Matchers
@@ -221,7 +220,7 @@ class CurrentGroupHandlingAccessControlTests
         }
 
         val jwt = Jwt(
-          Keys.hmacShaKeyFor(kbn1SignatureKey.getBytes(UTF_8)),
+          hmacKey(kbn1SignatureKey.getBytes(UTF_8)),
           claims = List(
             "user" := "user2",
             "groups" := List("kbn_group1", "kbn_group2", "kbn_group3")
@@ -260,7 +259,7 @@ class CurrentGroupHandlingAccessControlTests
         }
 
         val jwt = Jwt(
-          Keys.hmacShaKeyFor(kbn1SignatureKey.getBytes(UTF_8)),
+          hmacKey(kbn1SignatureKey.getBytes(UTF_8)),
           claims = List(
             "user" := "user3",
             "groups" := List("group1", "group3")
@@ -297,7 +296,7 @@ class CurrentGroupHandlingAccessControlTests
         }
 
         val jwt = Jwt(
-          Keys.hmacShaKeyFor(kbn1SignatureKey.getBytes(UTF_8)),
+          hmacKey(kbn1SignatureKey.getBytes(UTF_8)),
           claims = List(
             "user" := "user4",
             "groups" := List("group1", "group2", "group3")
@@ -336,7 +335,7 @@ class CurrentGroupHandlingAccessControlTests
         }
 
         val jwt = Jwt(
-          Keys.hmacShaKeyFor(jwt1SignatureKey.getBytes(UTF_8)),
+          hmacKey(jwt1SignatureKey.getBytes(UTF_8)),
           claims = List(
             "user" := "user5",
             "groups" := List("jwt_group1", "jwt_group2", "jwt_group3")
@@ -375,7 +374,7 @@ class CurrentGroupHandlingAccessControlTests
         }
 
         val jwt = Jwt(
-          Keys.hmacShaKeyFor(jwt1SignatureKey.getBytes(UTF_8)),
+          hmacKey(jwt1SignatureKey.getBytes(UTF_8)),
           claims = List(
             "user" := "user6",
             "groups" := List("group1", "group3")
@@ -414,7 +413,7 @@ class CurrentGroupHandlingAccessControlTests
         }
 
         val jwt = Jwt(
-          Keys.hmacShaKeyFor(jwt1SignatureKey.getBytes(UTF_8)),
+          hmacKey(jwt1SignatureKey.getBytes(UTF_8)),
           claims = List(
             "user" := "user7",
             "groups" := List("group1", "group2", "group3")
@@ -439,7 +438,7 @@ class CurrentGroupHandlingAccessControlTests
     "allow a regular request with a local current group" when {
       "groups rule with ror_kbn_authentication and ror_kbn_authorization is used (with local groups mapping)" in {
         val jwt = Jwt(
-          Keys.hmacShaKeyFor(kbn1SignatureKey.getBytes(UTF_8)),
+          hmacKey(kbn1SignatureKey.getBytes(UTF_8)),
           claims = List(
             "user" := "user8",
             "groups" := List("kbn_group1", "kbn_group2", "kbn_group3")
@@ -471,7 +470,7 @@ class CurrentGroupHandlingAccessControlTests
   // The token has only kbn_group1, so the user has group1 and does not have group2
   private def assertOnlyMappedCurrentGroupIsAllowed(user: String, blockName: String): Unit = {
     val jwt = Jwt(
-      Keys.hmacShaKeyFor(kbn1SignatureKey.getBytes(UTF_8)),
+      hmacKey(kbn1SignatureKey.getBytes(UTF_8)),
       claims = List(
         "user" := user,
         "groups" := List("kbn_group1")

@@ -18,7 +18,6 @@ package tech.beshu.ror.accesscontrol.domain
 
 import cats.Eq
 import eu.timepit.refined.types.string.NonEmptyString
-import io.jsonwebtoken.Claims
 import tech.beshu.ror.implicits.*
 import tech.beshu.ror.utils.RefinedUtils.nes
 import tech.beshu.ror.utils.RequestIdAwareLogging
@@ -152,6 +151,8 @@ object Jwt {
   final case class ClaimName(name: JsonPath)
 
   final case class Token(value: NonEmptyString)
+
+  final case class Claims(value: java.util.Map[String, AnyRef])
 
   final case class Payload(claims: Claims)
 }

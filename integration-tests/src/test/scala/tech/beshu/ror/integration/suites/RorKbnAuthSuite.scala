@@ -16,7 +16,7 @@
  */
 package tech.beshu.ror.integration.suites
 
-import io.jsonwebtoken.Jwts
+import com.nimbusds.jose.JWSAlgorithm
 import org.scalatest.wordspec.AnyWordSpec
 import tech.beshu.ror.integration.suites.base.support.BaseSingleNodeEsClusterTest
 import tech.beshu.ror.integration.utils.{ESVersionSupportForAnyWordSpecLike, SingletonPluginTestSupport}
@@ -32,7 +32,7 @@ class RorKbnAuthSuite
     with ESVersionSupportForAnyWordSpecLike
     with CustomScalaTestMatchers {
 
-  private val algo = Jwts.SIG.HS256
+  private val algo = JWSAlgorithm.HS256
   private val validKey =
     "123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456.123456"
   private val validKeyRole =
@@ -104,7 +104,7 @@ class RorKbnAuthSuite
       validKey,
       claims = List(
         "user" := "user",
-        "exp" := "0"
+        "exp" := 0L
       )
     )
     val clusterStateManager = new CatManager(

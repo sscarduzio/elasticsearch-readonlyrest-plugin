@@ -30,8 +30,6 @@ import tech.beshu.ror.utils.RequestIdAwareLogging
 import tech.beshu.ror.utils.json.JsonPath
 import tech.beshu.ror.utils.uniquelist.UniqueList
 
-import scala.util.Try
-
 trait BaseRorKbnRule extends RequestIdAwareLogging {
 
   protected def processUsingJwtToken[B <: BlockContext](blockContext: B, rorKbnDef: RorKbnDef)(
@@ -82,10 +80,10 @@ trait BaseRorKbnRule extends RequestIdAwareLogging {
   private def claimsFrom(token: Jwt.Token, rorKbn: RorKbnDef)(
       implicit requestId: RequestId
   ) = {
-    Try(rorKbn.parser.parseSignedClaims(token.value.value).getPayload).toEither
-      .map(Jwt.Payload.apply)
+    rorKbn.parser
+      .parse(token.value.value)
       .left
-      .map { ex => logger.debug(s"JWT token '${token.show}' parsing error " + ex.getClass.getSimpleName) }
+      .map { error => logger.debug(s"JWT token '${token.show}' parsing error: ${error.message.show}") }
   }
 
 }

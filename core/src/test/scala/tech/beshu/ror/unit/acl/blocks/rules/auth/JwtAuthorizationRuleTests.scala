@@ -17,7 +17,6 @@
 package tech.beshu.ror.unit.acl.blocks.rules.auth
 
 import cats.data.NonEmptyList
-import io.jsonwebtoken.Jwts
 import org.scalamock.scalatest.MockFactory
 import org.scalatest.wordspec.AnyWordSpec
 import tech.beshu.ror.accesscontrol.blocks.BlockContext.GeneralIndexRequestBlockContext
@@ -38,6 +37,7 @@ import tech.beshu.ror.syntax.*
 import tech.beshu.ror.utils.TestsUtils.*
 import tech.beshu.ror.utils.WithDummyRequestIdSupport
 import tech.beshu.ror.utils.misc.JwtUtils.*
+import tech.beshu.ror.utils.misc.Random
 import tech.beshu.ror.utils.uniquelist.{UniqueList, UniqueNonEmptyList}
 
 import java.security.Key
@@ -53,7 +53,7 @@ class JwtAuthorizationRuleTests
   "A JwtAuthorizationRule" should {
     "match" when {
       "rule groups with 'or' logic are defined and intersection between those groups and JWT ones is not empty (1)" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -87,12 +87,12 @@ class JwtAuthorizationRuleTests
           assertBlockContext(blockContext)(
             currentGroup = Some(GroupId("group2")),
             availableGroups = UniqueList.of(group("group2", "Group 2")),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
           )
         }
       }
       "rule groups with 'or' logic are defined and intersection between those groups and JWT ones is not empty (2)" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -126,12 +126,12 @@ class JwtAuthorizationRuleTests
           assertBlockContext(blockContext)(
             currentGroup = Some(GroupId("group2")),
             availableGroups = UniqueList.of(group("group2", "Group 2")),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
           )
         }
       }
       "rule groups with 'and' logic are defined and intersection between those groups and JWT ones is not empty (1)" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -165,12 +165,12 @@ class JwtAuthorizationRuleTests
           assertBlockContext(blockContext)(
             currentGroup = Some(GroupId("group1")),
             availableGroups = UniqueList.of(group("group1", "Group 1"), group("group2", "Group 2")),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
           )
         }
       }
       "rule groups with 'and' logic are defined and intersection between those groups and JWT ones is not empty (2)" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -204,14 +204,14 @@ class JwtAuthorizationRuleTests
           assertBlockContext(blockContext)(
             currentGroup = Some(GroupId("group1")),
             availableGroups = UniqueList.of(group("group1", "Group 1"), group("group2", "Group 2")),
-            jwt = Some(domain.Jwt.Payload(jwt.defaultClaims())),
+            jwt = Some(domain.Jwt.Payload(domain.Jwt.Claims(jwt.defaultClaims()))),
           )
         }
       }
     }
     "not match" when {
       "group IDs claim path is wrong" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -237,7 +237,7 @@ class JwtAuthorizationRuleTests
         )
       }
       "rule groups with 'or' logic are defined and intersection between those groups and JWT ones is empty" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -263,7 +263,7 @@ class JwtAuthorizationRuleTests
         )
       }
       "rule groups with 'and' logic are defined and intersection between those groups and JWT ones is empty" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
@@ -289,7 +289,7 @@ class JwtAuthorizationRuleTests
         )
       }
       "preferred group is not on the permitted groups list" in {
-        val key: Key = Jwts.SIG.HS256.key().build()
+        val key: Key = Random.generateHmacRandomKey
         val jwt = Jwt(
           key,
           claims = List(
