@@ -138,7 +138,8 @@ public final class TestMatrixPolicy {
         .mapToInt(Integer::intValue);
   }
 
-  private static boolean isTested(String module) {
+  /** False for a module of {@link #UNTESTED_MODULES}. */
+  public static boolean isTested(String module) {
     return !UNTESTED_MODULES.contains(module);
   }
 }

@@ -189,13 +189,14 @@ public final class EsVersions {
   private static final Pattern VERSION_PATTERN =
       Pattern.compile("\\d+\\.\\d+\\.\\d+(-[a-zA-Z]+\\d+)?");
 
+  /** Splits a comma-separated version list into its trimmed, non-empty items. It checks no item. */
+  public static List<String> splitVersionCsv(String csv) {
+    return Arrays.stream(csv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+  }
+
   /** Parses a required comma-separated version property into a trimmed, non-empty list. */
   private static List<String> parseVersionCsv(Project project, String property) {
-    List<String> versions =
-        Arrays.stream(String.valueOf(project.property(property)).split(","))
-            .map(String::trim)
-            .filter(s -> !s.isEmpty())
-            .toList();
+    List<String> versions = splitVersionCsv(String.valueOf(project.property(property)));
     for (String version : versions) {
       if (!VERSION_PATTERN.matcher(version).matches()) {
         throw new GradleException(

@@ -9,8 +9,8 @@
 #
 # run_e2e_tests_locally runs the suite against the working tree of a developer.
 #
-# e2e_elk_version_for_module answers one more question, for a caller that shapes a matrix: the ELK
-# version of one ES module.
+# e2e_elk_version_for_module answers one more question, for run_e2e_tests_locally: the ELK version
+# of one ES module.
 #
 # Both images carry a per-run tag (run-<build id>). Every entry point takes that build id as an
 # argument, and none of them makes one up: the two repos must name the same images. Who creates the

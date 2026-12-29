@@ -18,8 +18,12 @@
 package tech.beshu.ror.gradle;
 
 import org.gradle.api.DefaultTask;
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.TaskAction;
+import tech.beshu.ror.gradle.utils.ChangedEsVersions;
+import tech.beshu.ror.gradle.utils.ChangedEsVersions.ModuleVersion;
+import tech.beshu.ror.gradle.utils.EsModuleFinder;
 import tech.beshu.ror.gradle.utils.TestMatrixPolicy;
 import tech.beshu.ror.gradle.utils.TestMatrixPolicy.Selection;
 
@@ -31,6 +35,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -41,7 +46,7 @@ import java.util.stream.Collectors;
  * configuration-time build-script logging can pollute even under {@code --quiet}.
  *
  * <p>This task decides what each matrix holds, never which matrix a run takes.
- * Usage: {@code ./gradlew printTestMatrices --quiet}
+ * Usage: {@code ./gradlew printTestMatrices --quiet [-PprBaseCommit=<sha>]}
  */
 public class PrintTestMatricesTask extends DefaultTask {
 
@@ -53,15 +58,96 @@ public class PrintTestMatricesTask extends DefaultTask {
 
   private static final Set<Integer> EVERY_MAJOR = Collections.emptySet();
 
+  /** The commit that a PR starts from. Without it, no ES version is a changed one. */
+  private static final String PR_BASE_COMMIT = "prBaseCommit";
+
+  /** The e2e matrix. Its rows carry the ELK version, so it is written with {@link #asJsonRows}. */
+  private static final String E2E_FULL = "e2e_full";
+
+  /**
+   * One e2e leg. {@code jobSuffix} ends the names of its jobs: the module for a row of {@code
+   * e2e_full}, the version for a version that a PR adds.
+   */
+  record E2eRow(String jobSuffix, String elkVersion) {}
+
   @TaskAction
   public void printMatrices() {
-    matricesFor(getProject())
+    Project rootProject = getProject();
+    List<E2eRow> changedVersions = e2ePrChangedVersions();
+    matricesFor(rootProject)
         .forEach(
             (name, modules) -> {
-              String json = asJsonArray(modules);
-              System.out.println(name + "=" + json);
-              writeMatrixFile(name, json);
+              String json =
+                  name.equals(E2E_FULL)
+                      ? asJsonRows(e2eFullRows(rootProject, modules))
+                      : asJsonArray(modules);
+              printAndWrite(name, json);
             });
+    printAndWrite("e2e_pr_changed_versions", asJsonRows(changedVersions));
+  }
+
+  private void printAndWrite(String name, String json) {
+    System.out.println(name + "=" + json);
+    writeMatrixFile(name, json);
+  }
+
+  /** Each module of {@code e2e_full} tests its newest ES version. */
+  static List<E2eRow> e2eFullRows(Project rootProject, List<String> modules) {
+    Map<String, List<String>> versions = EsModuleFinder.esVersionsByModule(rootProject);
+    return modules.stream()
+        .map(
+            module -> {
+              List<String> moduleVersions = versions.get(module);
+              return new E2eRow(module, moduleVersions.get(moduleVersions.size() - 1));
+            })
+        .toList();
+  }
+
+  private List<E2eRow> e2ePrChangedVersions() {
+    Project rootProject = getProject();
+    Object commit = rootProject.findProperty(PR_BASE_COMMIT);
+    if (commit == null || commit.toString().isBlank()) {
+      return List.of();
+    }
+    Optional<Map<String, List<String>>> baseVersions =
+        ChangedEsVersions.versionsAt(
+            rootProject.getRootDir().toPath(),
+            commit.toString(),
+            EsModuleFinder.esVersionsByModule(rootProject).keySet());
+    if (baseVersions.isEmpty()) {
+      // A run without the changed versions would pass without a test of them.
+      throw new GradleException(
+          "The clone has no PR base commit "
+              + commit
+              + ". Fetch it, or the changed ES versions get no e2e leg.");
+    }
+    return e2eChangedVersions(rootProject, baseVersions.get()).stream()
+        .map(changed -> new E2eRow(changed.esVersion(), changed.esVersion()))
+        .toList();
+  }
+
+  /**
+   * The ES versions that HEAD adds since the base, each with its module. A version is left out when
+   * the e2e matrix cannot test its major, when its module is not tested ({@link
+   * TestMatrixPolicy#isTested}), or when a module of {@code e2e_full} already tests it.
+   */
+  static List<ModuleVersion> e2eChangedVersions(
+      Project rootProject, Map<String, List<String>> baseVersions) {
+    Map<String, List<String>> headVersions = EsModuleFinder.esVersionsByModule(rootProject);
+    List<String> e2eModules = matricesFor(rootProject).get(E2E_FULL);
+    return ChangedEsVersions.addedSince(baseVersions, headVersions).stream()
+        .filter(
+            changed ->
+                !NO_WINDOWS_OR_E2E.contains(EsModuleFinder.majorVersionOf(changed.esVersion())))
+        .filter(changed -> TestMatrixPolicy.isTested(changed.esModule()))
+        .filter(
+            changed -> {
+              List<String> moduleVersions = headVersions.get(changed.esModule());
+              String newest = moduleVersions.get(moduleVersions.size() - 1);
+              return !(e2eModules.contains(changed.esModule())
+                  && newest.equals(changed.esVersion()));
+            })
+        .toList();
   }
 
   /** Which selection each matrix name takes, and which majors it skips. */
@@ -75,7 +161,7 @@ public class PrintTestMatricesTask extends DefaultTask {
         "win_it_master_or_develop",
         modulesFor(rootProject, Selection.OLDEST_AND_NEWEST, NO_WINDOWS_OR_E2E));
     matrices.put("win_it_pr_ready", modulesFor(rootProject, Selection.NEWEST, NO_WINDOWS_OR_E2E));
-    matrices.put("e2e_full", modulesFor(rootProject, Selection.NEWEST, NO_WINDOWS_OR_E2E));
+    matrices.put(E2E_FULL, modulesFor(rootProject, Selection.NEWEST, NO_WINDOWS_OR_E2E));
     return matrices;
   }
 
@@ -92,6 +178,19 @@ public class PrintTestMatricesTask extends DefaultTask {
       return "[]";
     }
     return modules.stream().collect(Collectors.joining("\",\"", "[\"", "\"]"));
+  }
+
+  /** One JSON object per row, with the keys {@code JOB_SUFFIX} and {@code ELK_VERSION}. */
+  static String asJsonRows(List<E2eRow> rows) {
+    return rows.stream()
+        .map(
+            row ->
+                "{\"JOB_SUFFIX\":\""
+                    + row.jobSuffix()
+                    + "\",\"ELK_VERSION\":\""
+                    + row.elkVersion()
+                    + "\"}")
+        .collect(Collectors.joining(",", "[", "]"));
   }
 
   private void writeMatrixFile(String name, String json) {
